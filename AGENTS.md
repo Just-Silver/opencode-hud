@@ -129,6 +129,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - `docs/superpowers/plans/2026-12-01-hud-reliability.md` — 可靠性改动计划：安装守住旧版、桌面性能限流、发布验证、额度别名。
 - `docs/reference-usage-monitor-refresh-cadence.md` — 外部高星用量监控项目的刷新间隔/退避样本与「网络端点 vs 本地读取」分档，用于判断本插件 5min 间隔是否合理。
 - `docs/desktop-hud.md` — 桌面 HUD 的宿主入口、双端共享边界、构建与验证；从此进入 `docs/desktop-plugin-positions.html` 的宿主位置示意。
+- `docs/testing-desktop-update.md` — 在真实 Windows Desktop 上演练自更新（准备 → 点击 → 核对 → 恢复）的操作步骤；不写根因与实现原理。
 - `docs/provider-openai-quota.md` — OpenAI/ChatGPT 订阅额度：`wham/usage` 端点、真实响应、**只有 Codex 登录凭据可读**（token-sharing 401）与复验命令。
 - `.opencode/skills/managing-quota-providers/SKILL.md` — 供应商新增/修改/删除流程。
 - `CHANGELOG.md` — 发版自动生成，记录仍属 HUD 范围的变更。
