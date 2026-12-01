@@ -3,6 +3,12 @@
 本仓库所有重要变更记录于此，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [5.4.7](https://github.com/Just-Silver/opencode-hud/compare/v5.4.6...v5.4.7) - 2026-12-01
+
+
+### 修复
+
+- **update** 修复桌面自更新失败与回滚毁安装（≤5.4.6 需重跑 install.*）
 ## [5.4.6](https://github.com/Just-Silver/opencode-hud/compare/v5.4.5...v5.4.6) - 2026-12-01
 
 
