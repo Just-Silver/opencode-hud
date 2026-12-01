@@ -48,6 +48,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 
 # Solid / UI 硬约束
 
+- **文案只保留区分含义所需的字**：全 HUD 中标签贴近数值，字段之间的间距大于同一字段内的间距；已有单位足以说明含义时不再重复加标签（如 `tok/s`）。
 - **组件函数体只执行一次**：禁止 `const x = props.x` 这类 props 快照；取值放 JSX 表达式，或用惰性 getter（`const pct = () => quotaPct(props.item)`）。额度不显示、上下文进度条不刷新都踩过这个坑。
 - **ViewModel 入参传 getter、不传值**（`useSessionStats(() => props.sessionID)`）：hook 在组件体创建时只跑一次，传值等于把会话钉在首帧；slot 的 `render` 回调同样不要解构 props（`render: (props) => <Sidebar sessionID={props.sessionID} />`）。
 - 周期性重算的行列表用 `<Index>`（子代理区块）；`<For>` 按引用比较会销毁重建整行，清掉用户选中/滚动。数据只在数据源变化时更新的列表（如 `bars` 的 items）可以用 `<For>`。

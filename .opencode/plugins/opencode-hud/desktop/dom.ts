@@ -147,10 +147,36 @@ export function forEach<T>(
   )
 }
 
-export function card(title: string): { root: HTMLElement; body: HTMLElement } {
+const iconPaths = {
+  context: "M3 13a9 9 0 1 1 18 0v4H3z M12 13l4-4",
+  tokens: "m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5",
+  quota: "M4 5h16v14H4z M8 15v-3 M12 15V9 M16 15v-5",
+  agents: "M8 7a3 3 0 1 0 0-.01 M4 20v-3a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v3 M16 4a3 3 0 0 1 0 6 M17 13a4 4 0 0 1 3 4v3",
+  chevron: "m9 5 7 7-7 7",
+  close: "m6 6 12 12 M18 6 6 18",
+  refresh: "M20 7v5h-5 M4 17v-5h5 M5 8a8 8 0 0 1 13-2l2 3 M4 15l2 3a8 8 0 0 0 13-2",
+  activity: "M3 12h4l3-6 4 12 3-6h4",
+  check: "m5 12 4 4L19 6",
+  error: "M12 5v8 M12 18h.01",
+  minus: "M6 12h12",
+} as const
+
+export function icon(name: keyof typeof iconPaths, className = "oc-hud-icon"): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+  const path = document.createElementNS(svg.namespaceURI, "path")
+  svg.setAttribute("class", className)
+  svg.setAttribute("viewBox", "0 0 24 24")
+  svg.setAttribute("aria-hidden", "true")
+  svg.setAttribute("focusable", "false")
+  path.setAttribute("d", iconPaths[name])
+  svg.append(path)
+  return svg
+}
+
+export function card(title: string, name?: keyof typeof iconPaths): { root: HTMLElement; body: HTMLElement } {
   const root = h("section", "oc-hud-card")
   const heading = h("h2", "oc-hud-card__title")
-  heading.textContent = title
+  append(heading, name && icon(name), title)
   const body = div("oc-hud-card__body")
   root.append(heading, body)
   return { root, body }
@@ -164,11 +190,13 @@ export function progress(
   pct: Read<number | undefined>,
   color: Read<string>,
   className = "oc-hud-bar",
+  label: Read<string> = () => "已用比例",
 ): HTMLElement {
   const track = div(className)
   track.setAttribute("role", "progressbar")
   track.setAttribute("aria-valuemin", "0")
   track.setAttribute("aria-valuemax", "100")
+  bindAttr(track, "aria-label", label)
   const fill = div("oc-hud-bar__fill")
   track.append(fill)
 
@@ -180,6 +208,7 @@ export function progress(
     track.hidden = value === undefined
     if (value === undefined) return
     track.setAttribute("aria-valuenow", String(clamped(value)))
+    track.setAttribute("aria-valuetext", `${value}%`)
     fill.style.width = `${clamped(value)}%`
     fill.style.background = color()
   })
