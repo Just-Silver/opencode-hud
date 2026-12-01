@@ -4,6 +4,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createRegistry, type ProviderRegistration } from "../.opencode/plugins/opencode-hud/quota/registry.ts"
 import { createQuotaBackend } from "../.opencode/plugins/opencode-hud/quota/backend.ts"
+import { mapOpencodeGo } from "../.opencode/plugins/opencode-hud/quota/providers/opencode-go.ts"
 import { QUOTA_REFRESH_MS } from "../.opencode/plugins/opencode-hud/model/quota.ts"
 import { QuotaRequestError } from "../.opencode/plugins/opencode-hud/shared/http.ts"
 
@@ -130,15 +131,17 @@ test("快照只带展示数据：失败只给 code/status，不带 message 或�
   assert.equal(wire.includes("was rejected"), false, "错误详情不得进入 RPC 载荷")
 })
 
-test("快照可 JSON 序列化并带 boot 标识（跨进程重启后 revision 会归零）", () => {
+test("额度缺少重置时间时，RPC 快照仍保留用量且不携带不可编码的字段", async () => {
   const backend = createQuotaBackend({
-    registry: createRegistry([provider("alpha", async () => ({ items: [] }))]),
-    resolveKey: async () => undefined,
+    registry: createRegistry([
+      provider("opencode-go", async () => mapOpencodeGo({ usage: { monthly: { percent: 30 } } })),
+    ]),
+    resolveKey: async () => ({ key: "test-key", identity: "test-account" }),
     host: HOST,
     log: () => {},
   })
+  await backend.store.load("opencode-go")
   const snapshot = backend.snapshot()
-  assert.equal(typeof snapshot.boot, "string")
-  assert.ok(snapshot.boot.length > 0)
+  assert.deepEqual(snapshot.entries[0]?.data?.items, [{ label: "月", percent: 30 }])
   assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot)
 })

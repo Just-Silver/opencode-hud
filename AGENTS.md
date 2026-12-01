@@ -27,7 +27,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 
 - 没有 lint / typecheck / formatter 配置；TUI 用 esbuild 做语法检查，桌面按 `docs/desktop-hud.md` 构建并检查产物。
 - **CI（`.github/workflows/ci.yml`）的判定标准与本机一致**：ubuntu + windows 矩阵；`install/uninstall`、`key`（ubuntu 另加 `release-asset`）分组跑 `--test-reporter=tap` 并断言 `# skipped 0`。**skip 不算覆盖**，所以 CI 真实安装 bun（`1.3.14`，`key.test.ts` 的 `bun:sqlite` 用例依赖它）；本机跑全量前也要保证 `bun` 在 PATH。`release-asset` 组只在 ubuntu 单独跑并断言 0 skip；Windows 不单独跑该组，由全量测试兜底——Windows 的 PATH 常是 bsdtar，找不到 GNU tar 时该组按设计 skip 并打印原因。
-- CI 还会跑：全量 `node --test tests/*.test.ts`、`bash -n install.sh uninstall.sh`、PowerShell Parser 检查 `install.ps1`/`uninstall.ps1`、固定 `esbuild@0.28.2` 打包、`bun build` 冒烟、git-cliff 模板全量渲染。`release.yml` 的 verify 直接复用该 workflow，别另写一套门禁。
+- CI 还会跑：全量 `node --test tests/*.test.ts`、逐个对安装、卸载及两份打包 Bash 脚本执行 `bash -n`、PowerShell Parser 检查 `install.ps1`/`uninstall.ps1`、固定 `esbuild@0.28.2` 打包、`bun build` 冒烟、git-cliff 模板全量渲染。`release.yml` 的 verify 直接复用该 workflow，别另写一套门禁。
 - 运行冒烟：在本仓库启动 opencode（`.opencode/plugins/` 会被发现），侧边栏不出现 `sidebar.content` 崩溃即基本正常；额度/性能逻辑靠应用内 console 面板观察。
 
 # 插件加载与安装

@@ -49,6 +49,18 @@ function wireStatus(status: QuotaStatus): QuotaWireStatus {
   }
 }
 
+function wireData(data: QuotaData): QuotaData {
+  return {
+    items: data.items.map(({ label, percent, text, hint }) => ({
+      label,
+      // 宿主在 JSON 序列化前校验；可选字段必须省略，不能显式传 undefined。
+      ...(percent === undefined ? {} : { percent }),
+      ...(text === undefined ? {} : { text }),
+      ...(hint === undefined ? {} : { hint }),
+    })),
+  }
+}
+
 export function createQuotaBackend(options: CreateQuotaBackendOptions): QuotaLocalBackend {
   const registry = options.registry
   const host = options.host
@@ -133,7 +145,7 @@ export function createQuotaBackend(options: CreateQuotaBackendOptions): QuotaLoc
       const data = store.get(id)
       entries.push({
         pid: id,
-        ...(data === undefined ? {} : { data }),
+        ...(data === undefined ? {} : { data: wireData(data) }),
         status: wireStatus(status),
       })
     }

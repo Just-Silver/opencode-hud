@@ -264,6 +264,7 @@ function updateBanner(props: HudViewProps["update"], onOpen: (version: string) =
 
 export function HudView(props: HudViewProps): JSX.Element {
   const root = div("oc-hud")
+  root.setAttribute("data-scrollable", "")
   const hasContent = createMemo(
     () =>
       props.stats.usage() !== undefined ||
@@ -366,11 +367,11 @@ export const hudStyles = `
   display: none !important;
 }
 .oc-hud {
-  display: flex;
-  flex-direction: column;
   width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   padding: 8px;
-  gap: 8px;
 }
 .oc-hud__stack {
   display: flex;
