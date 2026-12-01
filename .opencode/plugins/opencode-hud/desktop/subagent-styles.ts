@@ -1,5 +1,4 @@
 export const subagentStyles = `
-/* 卡片头：状态计数 + 收起 + 合计 */
 .oc-hud-agents__head {
   display: flex;
   flex-wrap: wrap;
@@ -13,15 +12,6 @@ export const subagentStyles = `
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-.oc-hud-agents__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-  margin-inline-start: auto;
 }
 .oc-hud-agents__count {
   display: inline-flex;
@@ -66,33 +56,12 @@ export const subagentStyles = `
   text-align: right;
   font-weight: 600;
 }
-.oc-hud .oc-hud-agents__collapse {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: 0 0 auto;
-  padding: 1px 7px 1px 6px;
-  border: 1px solid var(--oc-border);
-  border-radius: 999px;
-  color: var(--oc-secondary);
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.oc-hud .oc-hud-agents__collapse:hover {
-  color: var(--oc-text);
-  border-color: var(--oc-accent);
-}
-.oc-hud svg.oc-hud-agents__collapse-icon {
-  flex: 0 0 auto;
-  width: 10px;
-  height: 10px;
-}
 .oc-hud-agents__total {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
   flex: 0 0 auto;
+  margin-inline-start: auto;
   color: var(--oc-muted);
   font-size: 11px;
   white-space: nowrap;
@@ -126,17 +95,6 @@ export const subagentStyles = `
 .oc-hud-agent__row[data-state="failed"] {
   --oc-agent-tone: var(--oc-error);
 }
-.oc-hud .oc-hud-agent__toggle {
-  display: grid;
-  gap: 3px;
-  width: 100%;
-  min-width: 0;
-  border-radius: 3px;
-}
-.oc-hud-agent__toggle:hover .oc-hud-agent__state {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 .oc-hud-agent__title {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -166,20 +124,9 @@ export const subagentStyles = `
 }
 .oc-hud-agent__heading {
   min-width: 0;
-  overflow: hidden;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-.oc-hud-agent__toggle[aria-expanded="true"] .oc-hud-agent__heading {
-  display: block;
 }
 .oc-hud-agent__state {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   color: var(--oc-agent-tone);
   font-size: 10px;
   font-weight: 500;
@@ -198,7 +145,6 @@ export const subagentStyles = `
   height: 12px;
   transition: transform 140ms ease;
 }
-.oc-hud-agent__toggle[aria-expanded="true"] .oc-hud-agent__chevron,
 .oc-hud-agent__more[aria-expanded="true"] .oc-hud-agent__chevron {
   transform: rotate(90deg);
 }

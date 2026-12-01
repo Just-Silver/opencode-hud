@@ -79,15 +79,17 @@ function contextCard(stats: SessionStats): HTMLElement {
   const value = span("oc-hud-context__pct")
   bindText(value, () => fmtPct(pct()) || "—")
   const state = span("oc-hud-context__state")
-  bindText(state, () => {
+  const stateText = createMemo(() => {
     const used = pct()
     if (used !== undefined && used > 100) return "超过上限"
     if (used === 100) return "达到上限"
     if (tone() === "error") return "接近上限"
     if (tone() === "warning") return "占用偏高"
-    if (tone() === "accent") return "容量充足"
+    if (tone() === "accent") return ""
     return "占用比例未知"
   })
+  bindText(state, stateText)
+  bindHidden(state, () => !stateText())
   append(main, span("oc-hud-context__label", "上下文使用率"), value)
   const remainingValue = span("oc-hud-context__remaining")
   bindText(remainingValue, () => count(remaining()))
@@ -256,8 +258,7 @@ export function HudView(props: HudViewProps): JSX.Element {
     })
     const agents = createComponent(SubagentSection, {
       rows: () => props.agents.rows(),
-      onToggle: (id) => props.agents.toggle(id),
-      onCollapseAll: () => props.agents.collapseAll(),
+      onVisibleDetails: (ids) => props.agents.setVisibleDetails(ids),
     }) as unknown as Node
     append(stack, usage, quotaSection(props.quota), agents,
       updateBanner(props.update, (version) => props.onOpenUpdate(version)))

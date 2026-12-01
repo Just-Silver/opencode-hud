@@ -5,7 +5,8 @@ import assert from "node:assert/strict"
 import { createRegistry, type ProviderRegistration } from "../.opencode/plugins/opencode-hud/quota/registry.ts"
 import { createQuotaBackend } from "../.opencode/plugins/opencode-hud/quota/backend.ts"
 import { mapOpencodeGo } from "../.opencode/plugins/opencode-hud/quota/providers/opencode-go.ts"
-import { QUOTA_REFRESH_MS } from "../.opencode/plugins/opencode-hud/model/quota.ts"
+import { QUOTA_REFRESH_MS, orderQuotaProviders } from "../.opencode/plugins/opencode-hud/model/quota.ts"
+import type { QuotaData } from "../.opencode/plugins/opencode-hud/model/types.ts"
 import { QuotaRequestError } from "../.opencode/plugins/opencode-hud/shared/http.ts"
 
 const NOW = 1_000_000_000
@@ -129,6 +130,49 @@ test("快照只带展示数据：失败只给 code/status，不带 message 或�
   const wire = JSON.stringify(snapshot)
   assert.equal(wire.includes("sk-live-secret"), false, "密钥不得进入 RPC 载荷")
   assert.equal(wire.includes("was rejected"), false, "错误详情不得进入 RPC 载荷")
+})
+
+test("探测前后的两种供应商写法共用同一份缓存与刷新节奏", async () => {
+  let clock = NOW
+  let calls = 0
+  const data: QuotaData = { items: [{ label: "5h", percent: 42 }] }
+  const backend = createQuotaBackend({
+    registry: createRegistry([
+      provider("opencode-go", async () => {
+        calls++
+        return data
+      }),
+    ]),
+    resolveKey: async () => ({ key: "k-test", identity: "id-one" }),
+    host: HOST,
+    now: () => clock,
+    log: () => {},
+  })
+
+  // 凭据探测完成前，当前会话只能给出宿主的写法
+  const preProbe = orderQuotaProviders({
+    current: "OpenCode_Go",
+    subagentPids: [],
+    available: backend.available(),
+  })
+  assert.deepEqual(preProbe, ["OpenCode_Go"])
+  assert.equal(await backend.store.load(preProbe[0]!), true)
+
+  assert.deepEqual(await backend.probe(), ["opencode-go"])
+  const postProbe = orderQuotaProviders({
+    current: "OpenCode_Go",
+    subagentPids: [],
+    available: backend.available(),
+  })
+  assert.deepEqual(postProbe, ["opencode-go"], "探测后改用注册表写法")
+
+  const secondLoad = await backend.store.load(postProbe[0]!)
+  assert.equal(calls, 1, "同一供应商的两种写法只发一次请求")
+  assert.equal(secondLoad, false, "同一刷新间隔内应被跳过")
+  assert.deepEqual(backend.store.get("opencode-go"), data, "两种写法看到同一份缓存")
+  assert.deepEqual(backend.store.get("OpenCode_Go"), data)
+  assert.equal(backend.store.nextCheckAt("opencode-go"), clock + QUOTA_REFRESH_MS)
+  assert.equal(backend.store.nextCheckAt("OpenCode_Go"), clock + QUOTA_REFRESH_MS)
 })
 
 test("额度缺少重置时间时，RPC 快照仍保留用量且不携带不可编码的字段", async () => {

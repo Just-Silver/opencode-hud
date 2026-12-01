@@ -60,6 +60,14 @@ function backoffMs(failures: number): number {
   return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (failures - 1))
 }
 
+// 桶键：宿主的供应商写法（OpenCode_Go）与注册表写法（opencode-go）是同一个供应商，
+// 必须共用缓存、在途去重与刷新节奏。只在状态机内部归一化，deps 仍拿调用方的原始 pid，
+// 宿主 provider/integration 的精确匹配与凭据解析规则不变。
+function bucketOf(pid: string): string {
+  const normalized = normID(pid)
+  return normalized === "" ? pid : normalized
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
 }
@@ -97,21 +105,22 @@ export class QuotaStore {
 
   // 当前缓存（只属于最近一次 load 解析出的凭据）
   get(pid: string): QuotaData | undefined {
-    return this.entries.get(pid)?.data
+    return this.entries.get(bucketOf(pid))?.data
   }
 
   // 最近一次请求失败的结构化原因（未失败/已恢复 → undefined）
   error(pid: string): QuotaErrorState | undefined {
-    return this.entries.get(pid)?.error
+    return this.entries.get(bucketOf(pid))?.error
   }
 
   // 下一次允许发起请求的绝对时刻（只读）。UI 的倒计时与调度都读它，不在别处重算退避公式。
   // undefined = 无法确定：未注册端点 / 还没解析到凭据 / 从未尝试 / 在途（落定后重新排程）。
   nextCheckAt(pid: string): number | undefined {
     if (!this.deps.apiUrlFor(pid)) return undefined
-    const entry = this.entries.get(pid)
+    const bucket = bucketOf(pid)
+    const entry = this.entries.get(bucket)
     if (!entry) return undefined
-    if (this.inFlight.has(pid)) return undefined
+    if (this.inFlight.has(bucket)) return undefined
     if (entry.fingerprint === "") return undefined // 没凭据：等凭据探测发现登录，不空转
     if (entry.retryAt !== undefined) return entry.retryAt // 服务端 Retry-After 优先于本地退避
     if (entry.at === undefined) return undefined
@@ -121,10 +130,11 @@ export class QuotaStore {
   // 展示层新鲜度：只读快照，不触发请求。
   // phase 与 error 都来自同一条 entry，因此「有缓存 + 刷新失败」会同时给出 data 与 error。
   status(pid: string, now: number = this.now()): QuotaStatus {
-    const entry = this.entries.get(pid)
+    const bucket = bucketOf(pid)
+    const entry = this.entries.get(bucket)
     const hasData = entry?.data !== undefined
     const { ageMs, stale } = quotaAge(entry?.updatedAt, now)
-    const fetching = this.inFlight.has(pid)
+    const fetching = this.inFlight.has(bucket)
     const phase = hasData
       ? entry?.error
         ? "error"
@@ -160,10 +170,11 @@ export class QuotaStore {
   // 取（或切换）当前凭据对应的桶。身份变了 = 换了账号：旧数据立刻作废并清空退避，
   // 不能等新请求成功才替换，否则切号后最多还有一个刷新周期的旧账号数据。
   private adopt(pid: string, fingerprint: string): Entry {
-    const existing = this.entries.get(pid)
+    const bucket = bucketOf(pid)
+    const existing = this.entries.get(bucket)
     if (existing && existing.fingerprint === fingerprint) return existing
     const next: Entry = { fingerprint, failures: 0 }
-    this.entries.set(pid, next)
+    this.entries.set(bucket, next)
     if (existing?.data !== undefined) this.bump()
     return next
   }
@@ -176,6 +187,7 @@ export class QuotaStore {
     // 不记日志：调用方漏了白名单守卫时，60s 心跳会把「供应商本来就没有查询」刷成 warn。
     const apiUrl = this.deps.apiUrlFor(pid)
     if (!apiUrl) return false
+    const bucket = bucketOf(pid)
 
     // 在途请求可能属于刚被切掉的旧凭据：等它落定后为新凭据接续一次请求，否则新账号要等
     // 60s 心跳才出现，且这段时间没有可排程的截止时刻。只接续一轮：等待期间再次切号/登出时，
@@ -220,12 +232,12 @@ export class QuotaStore {
         return false
       }
 
-      const flight = this.inFlight.get(pid)
+      const flight = this.inFlight.get(bucket)
       if (flight) {
         await flight.promise
         // 同身份：本次等待就是并发去重，直接回报刚写入的缓存；失败/空响应也在这里结束，
         // 重新走一遍间隔/退避判断只会被同样挡下，不在这里重发。
-        if (flight.fingerprint === fingerprint) return this.entries.get(pid)?.data !== undefined
+        if (flight.fingerprint === fingerprint) return this.entries.get(bucket)?.data !== undefined
         // 旧身份的结果已按 identity 丢弃：回到循环顶部重新解析当前凭据，并为它接续请求。
         continue
       }
@@ -233,12 +245,12 @@ export class QuotaStore {
       const promise = (async (): Promise<boolean> => {
         try {
           const usage = await this.deps.fetch(pid, apiUrl, key)
-          const current = this.entries.get(pid)
+          const current = this.entries.get(bucket)
           // 请求期间切了凭据：这是旧账号的结果，丢弃，不覆盖新桶。
           if (!current || current.fingerprint !== fingerprint) return false
           if (usage) {
             const at = this.now()
-            this.entries.set(pid, { fingerprint, data: usage, at, updatedAt: at, failures: 0 })
+            this.entries.set(bucket, { fingerprint, data: usage, at, updatedAt: at, failures: 0 })
             return true
           }
           current.at = this.now()
@@ -247,10 +259,10 @@ export class QuotaStore {
           this.deps.log("warn", `quota ${pid} empty response`)
           return false
         } catch (caught) {
-          const current = this.entries.get(pid)
+          const current = this.entries.get(bucket)
           if (!current || current.fingerprint !== fingerprint) return false
           const error = errorStateOf(caught, key)
-          this.entries.set(pid, {
+          this.entries.set(bucket, {
             fingerprint,
             ...(current.data === undefined ? {} : { data: current.data }),
             ...(current.updatedAt === undefined ? {} : { updatedAt: current.updatedAt }),
@@ -267,10 +279,10 @@ export class QuotaStore {
         // 在清掉之前通知会把界面钉在「有数据 + 仍在途」的快照上（「更新中」要等下一次心跳才撤）。
         // 与下面的开始通知成对出现：开始（fetching=true）→ 落定（fetching=false + 新截止时刻）。
         // 只清自己这条记录：接续请求可能已把它替换成新凭据的记录。
-        if (this.inFlight.get(pid)?.promise === promise) this.inFlight.delete(pid)
+        if (this.inFlight.get(bucket)?.promise === promise) this.inFlight.delete(bucket)
         this.bump()
       })
-      this.inFlight.set(pid, { fingerprint, promise })
+      this.inFlight.set(bucket, { fingerprint, promise })
       // 请求真正开始时立刻通知一次：展示层的 fetching 直接读 inFlight，只在落定时通知的话
       // 「更新中」永远看不到（倒计时归零后界面会停在 00:00 直到请求结束）。
       // 放到 inFlight 写入之后，订阅者读到的状态才是「在途」；并发等待者不会走到这里，不会重复通知。
@@ -279,7 +291,7 @@ export class QuotaStore {
     }
 
     // 第二轮仍在等另一凭据的在途请求：本轮不再接续，交给下一次排程/心跳。
-    return this.entries.get(pid)?.data !== undefined
+    return this.entries.get(bucket)?.data !== undefined
   }
 }
 

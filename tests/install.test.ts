@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import { spawnSync } from "child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
-import { basename, dirname, join } from "path"
+import { basename, dirname, isAbsolute, join } from "path"
 import { fileURLToPath } from "url"
 import { attackArchives, sha256Hex, tarGz } from "./helpers/release-fixture.ts"
 
@@ -119,6 +119,16 @@ mv() {
   if [ "\${FAKE_CREATE_DEST_ON_BACKUP:-0}" = "1" ] && [ "$sbase" = "opencode-hud" ] && [ "$dbase" = "backup" ]; then
     mkdir -p "$FAKE_DEST"
     printf 'concurrent-tui' > "$FAKE_DEST/tui.tsx"
+    if [ "\${FAKE_FAIL_AFTER_BACKUP:-0}" = "1" ]; then return 1; fi
+  fi
+  # 信号落在 mv 返回前：目录已经移动、脚本还没拿到返回状态就被终止，只能靠退出清理保住旧版
+  if [ "\${FAKE_INTERRUPT_AFTER_BACKUP:-0}" = "1" ] && [ "$sbase" = "opencode-hud" ] && [ "$dbase" = "backup" ]; then
+    kill -INT $$
+    return 130
+  fi
+  if [ "\${FAKE_INTERRUPT_AFTER_PROMOTE:-0}" = "1" ] && [ "$sbase" = "stage" ] && [ "$dbase" = "opencode-hud" ]; then
+    kill -INT $$
+    return 130
   fi
 }
 
@@ -220,6 +230,26 @@ function git {
   $global:LASTEXITCODE = 1
 }
 
+function Get-Content {
+  [CmdletBinding()]
+  param([Parameter(Position = 0, ValueFromPipeline = $true)]$Path, [switch]$Raw, [string]$LiteralPath)
+  $useLiteral = $PSBoundParameters.ContainsKey('LiteralPath')
+  if ($useLiteral) { $Path = $LiteralPath }
+  $common = @{}
+  if ($PSBoundParameters.ContainsKey('ErrorAction')) { $common['ErrorAction'] = $PSBoundParameters['ErrorAction'] }
+  # 身份核验读取发生在 stage 已移入 DEST 之后：此处的终止错误必须让 finally 保留旧版备份
+  if ($env:FAKE_TERMINATE_ON_IDENTITY -eq '1' -and $env:FAKE_DEST -and
+      (Split-Path -Leaf $Path) -eq '.opencode-hud-install-token' -and
+      "$Path".StartsWith($env:FAKE_DEST, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "simulated terminating error before identity verification"
+  }
+  if ($useLiteral) {
+    Microsoft.PowerShell.Management\\Get-Content -LiteralPath $Path -Raw:$Raw @common
+  } else {
+    Microsoft.PowerShell.Management\\Get-Content -Path $Path -Raw:$Raw @common
+  }
+}
+
 function tar {
   if ($env:FAKE_TAR_MARKER) { Add-Content -LiteralPath $env:FAKE_TAR_MARKER -Value 'tar' -NoNewline }
   # 复现 Git 自带 GNU tar 的行为：带盘符的参数会被当成远程主机
@@ -268,6 +298,10 @@ function Move-Item {
   if ($env:FAKE_CREATE_DEST_ON_BACKUP -eq '1' -and $srcLeaf -eq 'opencode-hud' -and $dstLeaf -eq 'backup') {
     New-Item -ItemType Directory -Force -Path $env:FAKE_DEST | Out-Null
     Set-Content -LiteralPath (Join-Path $env:FAKE_DEST "tui.tsx") -Value "concurrent-tui" -NoNewline
+  }
+  # 旧版刚移入备份后抛出终止错误：目录已经移动，脚本还没完成身份/入口验证就进入 finally
+  if ($env:FAKE_TERMINATE_AFTER_BACKUP -eq '1' -and $srcLeaf -eq 'opencode-hud' -and $dstLeaf -eq 'backup') {
+    throw "simulated terminating error after moving old install"
   }
 }
 
@@ -429,6 +463,13 @@ function backupDirs(pluginsDir: string): string[] {
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(pluginsDir, entry.name, "backup"))
     .filter((dir) => existsSync(join(dir, "tui.tsx")))
+}
+
+// 本次安装的事务容器：只在旧版可能成为唯一副本时保留，其余失败应清理干净
+function containerDirs(pluginsDir: string): string[] {
+  return readdirSync(pluginsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith(".opencode-hud-install-"))
+    .map((entry) => join(pluginsDir, entry.name))
 }
 
 function cleanup(layout: Layout): void {
@@ -639,6 +680,8 @@ for (const shell of SHELLS) {
       assert.notEqual(code, 0, output)
       assertOldIntact(layout.dest)
       assert.deepEqual(discoverableDirs(layout.pluginsDir, [layout.dest, layout.legacy]), [])
+      // 旧版仍在原位，没有需要保留的唯一副本：无用容器应被清理
+      assert.deepEqual(containerDirs(layout.pluginsDir), [])
     } finally {
       cleanup(layout)
     }
@@ -651,6 +694,8 @@ for (const shell of SHELLS) {
       assert.notEqual(code, 0, output)
       assertOldIntact(layout.dest)
       assert.deepEqual(discoverableDirs(layout.pluginsDir, [layout.dest, layout.legacy]), [])
+      // 旧版已验证回滚到目标，事务容器不再承载唯一副本
+      assert.deepEqual(containerDirs(layout.pluginsDir), [])
     } finally {
       cleanup(layout)
     }
@@ -673,6 +718,66 @@ for (const shell of SHELLS) {
     }
   })
 
+  test(`${shell.name}：旧版刚移入备份后中断（信号 / 终止错误），旧版仍完整保留`, { skip: shell.skip }, () => {
+    const layout = seedLayout()
+    try {
+      // 注入点在 mv/Move-Item 内部：目录已经移动，脚本尚未拿到返回状态就被终止，退出清理不能删掉唯一的旧版
+      const interrupt = shell.name === "install.sh" ? { FAKE_INTERRUPT_AFTER_BACKUP: "1" } : { FAKE_TERMINATE_AFTER_BACKUP: "1" }
+      const { code, output } = shell.run(layout, { ...releaseFixtures(layout), ...interrupt })
+      assert.notEqual(code, 0, output)
+      assert.doesNotMatch(output, /安装完成/)
+      assert.equal(existsSync(layout.dest), false, "旧版已被移走时正式目标不应有内容")
+      const backups = backupDirs(layout.pluginsDir)
+      assert.equal(backups.length, 1, `中断时旧版必须留在备份里，实际：${backups.join(", ")}`)
+      assertOldIntact(backups[0])
+      // 信号退出无法保证再输出；PowerShell 的终止错误会走到显式分支，必须给出可恢复路径且不误报旧版未动
+      if (shell.name === "install.ps1") {
+        assert.ok(output.includes(basename(dirname(backups[0]))), `输出应给出旧版本位置：\n${output}`)
+        assert.match(output, /备份/)
+        assert.doesNotMatch(output, /旧版本未被改动/)
+      }
+    } finally {
+      cleanup(layout)
+    }
+  })
+
+  if (shell.name === "install.sh") {
+    test(`install.sh：新版本刚提升后、身份验证前中断，旧版备份仍保留`, { skip: shell.skip }, () => {
+      const layout = seedLayout()
+      try {
+        const { code, output } = shell.run(layout, { ...releaseFixtures(layout), FAKE_INTERRUPT_AFTER_PROMOTE: "1" })
+        assert.notEqual(code, 0, output)
+        assert.doesNotMatch(output, /安装完成/)
+        const backups = backupDirs(layout.pluginsDir)
+        assert.equal(backups.length, 1, `提升后中断仍须保留旧版，实际：${backups.join(", ")}`)
+        assertOldIntact(backups[0])
+      } finally {
+        cleanup(layout)
+      }
+    })
+  } else {
+    test(`install.ps1：新版本刚提升后、身份验证前终止错误，旧版备份仍保留`, { skip: shell.skip }, () => {
+      const layout = seedLayout()
+      try {
+        const { code, output } = shell.run(layout, {
+          ...releaseFixtures(layout),
+          FAKE_TERMINATE_ON_IDENTITY: "1",
+          FAKE_DEST: layout.dest,
+        })
+        assert.notEqual(code, 0, output)
+        assert.doesNotMatch(output, /安装完成/)
+        assert.doesNotMatch(output, /已恢复旧版本/)
+        // 新副本已落到 DEST，但身份还没核验；旧版必须仍完整躺在备份里
+        assert.equal(readFileSync(join(layout.dest, "tui.tsx"), "utf8").trim(), "new-tui")
+        const backups = backupDirs(layout.pluginsDir)
+        assert.equal(backups.length, 1, `提升后终止仍须保留旧版，实际：${backups.join(", ")}`)
+        assertOldIntact(backups[0])
+      } finally {
+        cleanup(layout)
+      }
+    })
+  }
+
   test(`${shell.name}：预检查发现目标已被并发创建时放弃覆盖，保留旧版本备份`, { skip: shell.skip }, () => {
     const layout = seedLayout()
     try {
@@ -687,6 +792,28 @@ for (const shell of SHELLS) {
       assert.equal(backups.length, 1, `应保留旧版本备份，实际：${backups.join(", ")}`)
       assert.equal(readFileSync(join(backups[0], "tui.tsx"), "utf8"), "old-tui")
       assert.match(output, /放弃覆盖/)
+    } finally {
+      cleanup(layout)
+    }
+  })
+
+  test(`${shell.name}：旧版已移走但移动报错时，不能把新出现的目标当作旧版`, { skip: shell.skip }, () => {
+    const layout = seedLayout()
+    try {
+      const { code, output } = shell.run(layout, {
+        ...releaseFixtures(layout),
+        FAKE_CREATE_DEST_ON_BACKUP: "1",
+        FAKE_FAIL_AFTER_BACKUP: "1",
+        FAKE_TERMINATE_AFTER_BACKUP: "1",
+        FAKE_DEST: layout.dest,
+      })
+      assert.notEqual(code, 0, output)
+      assert.doesNotMatch(output, /旧版本未被改动|安装完成/)
+      assert.equal(readFileSync(join(layout.dest, "tui.tsx"), "utf8").trim(), "concurrent-tui")
+      const backups = backupDirs(layout.pluginsDir)
+      assert.equal(backups.length, 1, "不能删除唯一旧版备份")
+      assertOldIntact(backups[0])
+      assertNoLock(layout.pluginsDir)
     } finally {
       cleanup(layout)
     }
@@ -809,3 +936,56 @@ test("install.ps1：curl.exe 不存在时给出明确提示而不是命令解析
     cleanup(layout)
   }
 })
+
+// ─── 真实发布资产：仅在 CI 显式提供变量时注册 ───
+// 缺变量时不注册任何用例，全量测试的「0 skipped」门禁才不受影响；只给一半变量属于调用错误，必须失败而不是跳过。
+const REAL_ARCHIVE = process.env.HUD_REAL_INSTALL_ARCHIVE ?? ""
+const REAL_SHELL = process.env.HUD_REAL_INSTALL_SHELL ?? ""
+// 发布资产的三入口：TUI、Server、桌面窗口（desktop/index.ts 的宿主 bundle 随包分发）
+const REAL_ENTRIES = ["tui.tsx", "index.ts", "desktop/index.ts", "gui-experimental.js"]
+
+if (REAL_ARCHIVE && REAL_SHELL) {
+  test(`真实发布资产：${REAL_SHELL} 安装同一份真实归档并落地三入口与 VERSION`, () => {
+    assert.ok(REAL_SHELL === "bash" || REAL_SHELL === "pwsh", `HUD_REAL_INSTALL_SHELL 只能是 bash 或 pwsh：${REAL_SHELL}`)
+    assert.ok(isAbsolute(REAL_ARCHIVE), `HUD_REAL_INSTALL_ARCHIVE 必须是绝对路径：${REAL_ARCHIVE}`)
+    assert.ok(existsSync(REAL_ARCHIVE), `真实归档不存在：${REAL_ARCHIVE}`)
+    const sidecarPath = `${REAL_ARCHIVE}.sha256`
+    assert.ok(existsSync(sidecarPath), `真实归档缺少同名校验文件：${sidecarPath}`)
+    const file = basename(REAL_ARCHIVE)
+    const parsed = /^opencode-hud-(v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\.tar\.gz$/.exec(file)
+    assert.ok(parsed, `资产文件名必须是 opencode-hud-vX.Y.Z.tar.gz：${file}`)
+    const tag = parsed[1]
+    const version = tag.slice(1)
+    // 证明交给安装脚本的 sidecar 与归档字节确实匹配（安装脚本自己还会再做一次 SHA-256 校验）
+    const declared = readFileSync(sidecarPath, "utf8").trim().split(/\s+/)[0].toLowerCase()
+    assert.equal(sha256Hex(readFileSync(REAL_ARCHIVE)), declared, "真实资产的 sidecar 与归档字节不一致")
+    if (REAL_SHELL === "bash") assert.ok(hasBash, "缺少 MSYS/Cygwin bash")
+    else assert.ok(hasPwsh, "缺少 pwsh（PowerShell 7）")
+
+    const layout = freshLayout()
+    try {
+      const flags = { FAKE_TAG: tag, FAKE_ARCHIVE_FILE: REAL_ARCHIVE, FAKE_CHECKSUM_FILE: sidecarPath }
+      const { code, output } = REAL_SHELL === "bash" ? runBash(layout, flags) : runPwsh(layout, flags)
+      assert.equal(code, 0, output)
+      assert.match(output, /安装完成/)
+      for (const rel of REAL_ENTRIES) {
+        const entry = join(layout.dest, ...rel.split("/"))
+        assert.ok(existsSync(entry), `安装结果缺少入口：${rel}`)
+        assert.ok(readFileSync(entry).length > 0, `安装结果入口为空：${rel}`)
+      }
+      const versionSource = readFileSync(join(layout.dest, "update", "version.ts"), "utf8")
+      const reported = /export const VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"/.exec(versionSource)
+      assert.ok(reported, "安装结果缺少可解析的 VERSION")
+      assert.equal(reported[1], version, "安装版本与资产文件名不一致")
+      assert.equal(existsSync(join(layout.dest, TOKEN_FILE)), false, "安装成功后不应残留身份标记")
+      assertNoLock(layout.pluginsDir)
+      assert.deepEqual(discoverableDirs(layout.pluginsDir), [layout.dest])
+    } finally {
+      cleanup(layout)
+    }
+  })
+} else if (REAL_ARCHIVE || REAL_SHELL) {
+  test("真实发布资产：HUD_REAL_INSTALL_ARCHIVE 与 HUD_REAL_INSTALL_SHELL 必须同时提供", () => {
+    assert.fail(`缺少 ${REAL_ARCHIVE ? "HUD_REAL_INSTALL_SHELL" : "HUD_REAL_INSTALL_ARCHIVE"}；只提供一个变量属于调用错误`)
+  })
+}

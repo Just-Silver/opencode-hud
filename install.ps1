@@ -394,10 +394,19 @@ try {
   # 先整目录挪走旧版再提升：提升失败时旧版仍完整躺在备份里，可以原样恢复
   $hadOld = Test-Path -LiteralPath $dest
   if ($hadOld) {
+    # 从这里到身份与入口验证通过之前，容器里的 backup 可能是唯一旧版；finally 此时不能删容器
+    $keepContainer = $true
     try {
       Move-Item -LiteralPath $dest -Destination $backup -ErrorAction Stop
     } catch {
-      throw "无法挪走现有安装目录（可能正被 opencode 占用）：$dest；旧版本未被改动，请关闭 opencode 后重试。$($_.Exception.Message)"
+      $moveError = $_.Exception.Message
+      if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $backup)) {
+        # 目标可能是期间创建的，不足以证明容器里没有旧版。
+        $keepContainer = $false
+        throw "无法挪走现有安装目录（可能正被 opencode 占用）：$dest；旧版本未被改动，请关闭 opencode 后重试。$moveError"
+      }
+      # 移动可能已完成但没拿到返回：不能宣称旧版未动，保留容器交给用户核对
+      throw "无法挪走现有安装目录：$dest；旧版本可能已移入备份，请先核对再手工恢复：$backup；容器：$container。$moveError"
     }
   }
 
@@ -435,6 +444,8 @@ try {
       }
       if ($restored.Trim() -eq $rollbackToken) {
         Remove-Item -LiteralPath $restoreTokenPath -Force -ErrorAction SilentlyContinue
+        # 旧版已回到正式目标，容器里只剩新副本，恢复原有的清理行为
+        $keepContainer = $false
         throw "新版本安装失败，已恢复旧版本：$dest（$promotionError）"
       }
       # 恢复的 Move-Item 也可能把备份嵌套进期间被创建的目录：此时不能再宣称已恢复

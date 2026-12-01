@@ -5,7 +5,7 @@ import { fmtSec, fmtTpsText } from "../shared/format.ts"
 import { useQuota } from "../view/hooks/useQuota.ts"
 import { sessionPerformance, useSessionPerformance } from "../view/hooks/useSessionPerformance.ts"
 import { useSessionStats } from "../view/hooks/useSessionStats.ts"
-import { useSubagents } from "../view/hooks/useSubagents.ts"
+import { useSubagents, createSubagentSyncBudget } from "../view/hooks/useSubagents.ts"
 import { createUpdateNotice } from "../view/hooks/useUpdate.ts"
 import { checkDesktopUpdate, openDesktopUpdate, setupDesktopUpdate } from "./update.ts"
 import { HudView, hudStyles, PerformanceView } from "./view.ts"
@@ -21,6 +21,8 @@ export default Plugin.define({
     })
     onCleanup(() => quotaBackend.dispose())
     const useUpdate = createUpdateNotice(() => checkDesktopUpdate(ctx))
+    // 整个桌面窗口共用一份同步预算：切会话时旧面板发出的请求未落定，新面板也不能超发。
+    const subagentSync = createSubagentSyncBudget()
 
     ctx.add(Style, hudStyles)
     ctx.add(Panel, {
@@ -36,7 +38,7 @@ export default Plugin.define({
           const sessionID = () => props.session.id
           const data = () => props.session.server.data
           const stats = useSessionStats(sessionID, data)
-          const agents = useSubagents(sessionID, data)
+          const agents = useSubagents(sessionID, data, { desktop: true, syncBudget: subagentSync })
           const quota = useQuota({ currentPid: stats.providerID, subagentPids: agents.activeProviderIDs }, quotaBackend)
           const update = useUpdate()
           return createComponent(HudView, {

@@ -839,6 +839,54 @@ test("nextCheckAt：切号后不继承旧账号的退避截止时刻", async () 
   assert.equal(store.nextCheckAt("opencode-go"), now + QUOTA_REFRESH_MS)
 })
 
+// ─── 供应商别名：同一供应商的宿主写法与注册表写法共用状态 ───
+test("同一供应商的两种写法并发：共用同一个在途请求与结果", async () => {
+  const pending: Array<{ pid: string; resolve: (value: QuotaData | undefined) => void }> = []
+  const deps = makeDeps({
+    fetch: (pid) => new Promise<QuotaData | undefined>((resolve) => pending.push({ pid, resolve })),
+  })
+  const store = new QuotaStore(deps)
+
+  const first = store.load("OpenCode_Go")
+  await flush()
+  const second = store.load("opencode-go")
+  await flush()
+  assert.equal(pending.length, 1, "同一供应商的别名并发时不得发第二次请求")
+
+  pending[0]?.resolve(okData)
+  assert.equal(await first, true)
+  assert.equal(await second, true)
+  assert.deepEqual(store.get("opencode-go"), okData)
+  assert.deepEqual(store.get("OpenCode_Go"), okData, "两种写法读到同一份缓存")
+})
+
+test("同一供应商的两种写法共用桶，但换号仍会清空上一个账号的数据", async () => {
+  let now = 1_000_000
+  let resolution: QuotaKeyResolution = { key: "key-one", identity: "id-one" }
+  let failing = false
+  const deps = makeDeps({
+    now: () => now,
+    resolveKey: async () => resolution,
+    fetch: async (pid, apiUrl, key) => {
+      deps.fetchCalls.push({ pid, apiUrl, key })
+      if (failing) throw new Error("boom")
+      return okData
+    },
+  })
+  const store = new QuotaStore(deps)
+
+  assert.equal(await store.load("OpenCode_Go"), true)
+  assert.deepEqual(store.get("opencode-go"), okData)
+
+  resolution = { key: "key-two", identity: "id-two" }
+  failing = true
+  now += 60_000 // 仍在旧账号的 5min 间隔内
+  assert.equal(await store.load("opencode-go"), false)
+  assert.equal(store.get("OpenCode_Go"), undefined, "换号后旧账号数据对两种写法都立即作废")
+  assert.equal(deps.fetchCalls.length, 2, "新身份不受旧账号间隔限制")
+  assert.equal(deps.fetchCalls[1]?.key, "key-two")
+})
+
 test("nextCheckAt：系统休眠恢复后只补一次请求，随即重新对齐", async () => {
   let now = 1_000_000
   const deps = makeDeps({ now: () => now })

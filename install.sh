@@ -460,9 +460,21 @@ printf '%s' "$STAGE" > "$STAGE/$TOKEN_FILE"
 # 先整目录挪走旧版再提升：提升失败时旧版仍完整躺在备份里，可以原样恢复
 HAD_OLD=0
 if [ -e "$DEST" ]; then
+  # 从这里到身份与入口验证通过之前，容器里的 backup 可能是唯一旧版；退出清理此时不能删容器
+  KEEP_CONTAINER=1
   if ! mv "$DEST" "$BACKUP"; then
-    printf '%s\n' "${RED}无法挪走现有安装目录（可能正被 opencode 占用）: $DEST${RESET}" >&2
-    printf '%s\n' "${RED}旧版本未被改动，请关闭 opencode 后重试${RESET}" >&2
+    if [ -e "$DEST" ] && [ ! -e "$BACKUP" ]; then
+      # 目标可能是期间创建的，不足以证明容器里没有旧版。
+      KEEP_CONTAINER=0
+      printf '%s\n' "${RED}无法挪走现有安装目录（可能正被 opencode 占用）: $DEST${RESET}" >&2
+      printf '%s\n' "${RED}旧版本未被改动，请关闭 opencode 后重试${RESET}" >&2
+    else
+      # 移动可能已完成但没拿到返回：不能宣称旧版未动，保留容器交给用户核对
+      printf '%s\n' "${RED}无法挪走现有安装目录: $DEST${RESET}" >&2
+      printf '%s\n' "${RED}旧版本可能已移入备份，请先核对再手工恢复${RESET}" >&2
+      printf '%s\n' "${RED}备份可能在: $BACKUP${RESET}" >&2
+      printf '%s\n' "${RED}容器: $CONTAINER${RESET}" >&2
+    fi
     exit 1
   fi
   HAD_OLD=1
@@ -487,6 +499,8 @@ if ! mv "$STAGE" "$DEST"; then
       if [ -f "$DEST/$TOKEN_FILE" ]; then RESTORED="$(cat "$DEST/$TOKEN_FILE" 2>/dev/null || true)"; fi
       if [ "$RESTORED" = "$BACKUP" ]; then
         rm -f "$DEST/$TOKEN_FILE" 2>/dev/null || true
+        # 旧版已回到正式目标，容器里只剩新副本，恢复原有的清理行为
+        KEEP_CONTAINER=0
         printf '%s\n' "${RED}新版本安装失败，已恢复旧版本: $DEST${RESET}" >&2
       else
         # 标记写/读失败时无法证明旧版落回目标；嵌套同样走到这里，一律按「未验证」报告而不是断言失败原因

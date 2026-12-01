@@ -24,6 +24,8 @@ irm https://raw.githubusercontent.com/Just-Silver/opencode-hud/main/install.ps1 
 
 安装、更新、卸载共用一把目录锁（`<全局配置根>/plugins/.opencode-hud.lock`）。锁不会自动失效：若安装、卸载或一键更新异常退出留下锁目录，先确认没有 opencode 或安装进程在操作，再手工删除该锁目录后重试。并发操作时拿不到锁的一方会直接失败，不会改动或删除现有安装。
 
+如果安装中断且 HUD 消失，可先重跑安装脚本。要恢复旧版，先关闭 OpenCode 并确认无安装进程，再到同一 `plugins/` 目录检查 `.opencode-hud-install-*/backup`。只有确认目标 `opencode-hud/` 不存在、备份完整时，才把该 `backup` 改回 `plugins/opencode-hud/`。如果目标已存在，不要直接覆盖。
+
 > 若同时还残留改名前的旧目录（`<全局配置根>/plugins/opencode-tui-usage/`），宿主会把它当第二个插件加载，侧栏与性能块会重复渲染；请手工删除该目录后重启。
 
 ## 更新

@@ -1,0 +1,15 @@
+{
+  "name": "opencode-hud-desktop-browser-tests",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "桌面 HUD 真实视图的浏览器回归（独立依赖，不进入插件运行时）",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.65.1",
+    "solid-js": "1.9.20"
+  }
+}

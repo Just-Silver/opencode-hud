@@ -36,6 +36,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - 运行时包名是 `@opencode/plugin/tui`，**不是**旧的 `@opencode-ai/plugin/tui`（无兼容重映射，改回旧名会直接加载失败）。
 - 面向用户只支持脚本安装：`install.sh` / `install.ps1` 用 `curl` 不跟随跳转读 `releases/latest` 的 `%{http_code} %{redirect_url}`，只接受本仓库正式 tag（`vX.Y.Z`）的 3xx；再取 `.sha256`、有界下载（16 MiB / 120 s）、核对 SHA256、`gzip` 有界解压（64 MiB）、逐 512 字节校验归档头（条目 ≤ 2000）、解压后复核，最后在目录锁内事务式装到 `<全局配置根>/plugins/opencode-hud/`（配置根优先级与默认位置以 `README.md` 安装段为准，实现见 `shared/paths.ts` 的 `globalConfigDir()`）。`uninstall.*` 删该目录并清理 hud 旧布局 `plugins/tui/*` 残留。提升后必须读回 stage 里写的安装身份标记才认成功：`mv`/`Move-Item` 落到期间被创建的目录时会静默嵌套并返回 0。**没有无校验回退**：不得恢复 `git clone`、`git ls-remote`、tag 源码归档或 main 下载；旧 Release 缺资产即失败。
 - **目录锁**：`<全局配置根>/plugins/.opencode-hud.lock`（目录锁，30 s 等待 / 200 ms 轮询）。Node 用 `mkdirSync`、bash 用 `mkdir`、PowerShell 用 `New-Item`（**不能加 `-Force`**，否则已存在目录也会成功、互斥失效）；`owner` 四行 `tool=`/`pid=`/`startedAt=`/`token=`，只有 token 相同的持有者才释放；不按年龄破锁、不扫描/清理 `.opencode-hud-install-*`。安装、更新、卸载共用这一把锁；拿不到锁时安装/卸载直接失败且不改动/不删除目标。崩溃后需人工确认并删除锁目录。
+- **备份保护从移动旧版之前开始**：脚本的退出清理不能删除可能仍含唯一旧版的事务容器。新版通过根身份和入口检查后，或旧版已核验恢复后，才清理本次容器。移动报错时，即使目标存在也要检查备份：目标可能是期间创建的。
 - **改名兼容已结束**：源码与脚本不再引用或删除 `plugins/opencode-tui-usage*`，运行时也不删除用户机器上的旧目录。**从 v4.1.x 升级或卸载后，旧目录不会被脚本自动删除；旧副本仍可能被宿主加载并与新安装重复注册相同 slot（侧栏、性能块重复渲染），必须手工删除后重启。** 不要新增按内容探测旧副本或自动清理逻辑。
 - 老用户从 v4.1.x 升级时，**旧版更新器按旧子路径 `.opencode/plugins/opencode-tui-usage` 找入口，在 v4.2.0+ 的归档里必然失败**（报「归档中未找到插件入口 tui.tsx」），不会自动迁移；Release 说明必须要求这类用户重跑 `install.*` 并手工删除旧目录。
 - **不要改用 `opencode.json(c)` 的 `plugins` 配置安装**：插件会落进 `node_modules`，peer 依赖带进第二份 Solid 运行时，表现为只画首帧、切一次会话才刷新。完整方法与上游 issue 见 `docs/config-install.md`。
@@ -69,7 +70,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - 供应商是运行时自动发现：`quota/index.ts` 顶层用 fs 扫描 `providers/*.ts` 并动态 import，导出 `provider` 即生效。**新增供应商只加一个文件，不改注册表；删除只删文件**。
 - `provider = { id, name?, apiUrl, render?, enabled?, fetch }`；`fetch` 返回 `QuotaData = { items: [{ label, percent?, text?, hint? }] }`。契约只放渲染原语，不要加 `resetsAt` 之类语义字段。
 - 未用真实响应验证前用 `enabled: false`；展示设计（显示哪几行、标签叫什么）先与用户确认。
-- 白名单、URL、fetcher 分发均按 `normID`（小写 + 仅保留 a-z）匹配；未注册/未启用返回 `undefined`，**无兜底**。
+- 白名单、URL、fetcher 分发及 `QuotaStore` 的供应商桶键均按 `normID`（小写 + 仅保留 a-z）匹配：同一供应商的别名共用缓存、在途和刷新间隔。传给凭据解析的仍是原始 ID，保留宿主映射规则。未注册/未启用返回 `undefined`，**无兜底**。
 - 凭据统一在 `quota/key.ts`：**宿主有效连接优先**（`credential` 表里宿主会选中的那一行，`ORDER BY active DESC, time_created DESC, id DESC LIMIT 1`）；仅当库不存在 / `:memory:` / 该 integration 零行时才用配置兜底（项目配置近到远、同目录 `.opencode/` 优先 → 全局配置；全局根见 `README.md` 安装段，实现 `shared/paths.ts` 的 `globalConfigDir()`）。解析结果 60s 缓存，按 pid + integration + 实际配置作用域分桶。行值按 `type` 取值：`key` → `key`，`oauth` → `access`；该行不可用（`external` / 缺字段 / 坏 JSON）整体跳过，不回退旧行或配置。身份 = DB 来源 scope + integration + credential id（`key` 另带 key 哈希；配置来源为 config scope + key 哈希）：同一 id 的 OAuth token 刷新不换桶，换号立即换桶并清空旧数据。`null` = 有意跳过（宿主状态不明 / 企业等非公共或非法 `metadata.server` 的 Console / 库存在却读不了），不请求、不写数据、不排程也不 warn；`undefined` = 没有任何来源，按 missing 只 warn 一次。宿主映射由 `quota/host.ts` 在 `tui.tsx` setup 绑定、hook 每次调用读取，必须传 `integrationID ?? provider.id`：provider 不在 `provider.list()` 才算未就绪（Console 供应商此时不查库、不走配置兜底），已同步但缺 `integrationID` 按 `provider.id` 查询。显式 `OPENCODE_DB` 只补宿主规则（绝对路径 / 相对 dataDir / `:memory:` 无凭据），不探测频道后缀或其他库。`opencode`/`opencode-go` 的 OAuth 凭据都挂在 `integration_id="opencode"` 下；`openai` 的在 `integration_id="openai"`，且**只有 Codex 登录（`chatgpt-browser`/`headless`）的 token 能查额度**，token-sharing 一律 401（见 `docs/provider-openai-quota.md`）。只读现值，不刷新、不落盘、不写日志。
 - `QuotaStore` 按 providerID 分桶：网络刷新最小间隔 5min（`QUOTA_REFRESH_MS`），失败按 5→10→15min 退避并遵守 `Retry-After`；缓存按凭据身份（identity）分桶，同一凭据刷新 token 不换桶，换号后旧数据立即作废。**刷新调度不靠固定轮询**：`nextCheckAt(pid)` 是「下一次允许请求的绝对时刻」的唯一真源（`retryAt` → `at + backoff`），`useQuota` 用 `nextWakeAt()` 取最早目标 `setTimeout` 排到那一刻，60s 的 `QUOTA_TICK_MS` 只做凭据探测 + 补一次 `load`（漏排程兜底），请求频率仍由 store 决定。**通知订阅者两次**：请求真正开始时（`inFlight` 写入之后——否则「更新中」根本不会出现，倒计时归零后会停在 `00:00`）与落定之后（成功/失败/空响应都通知，且必须在 `inFlight` 清空之后，否则界面会被钉在「有数据 + 更新中」）。被间隔/退避跳过、**同凭据**并发等待的 `load` 不通知；**跨凭据**等待后接续的真实请求仍在该请求开始与落定各通知一次。**只有 `isQuotaProvider` 命中的 pid 才调 `load`**：未注册端点静默返回、不记日志（否则非额度供应商会被心跳刷成 `missing api url`）；`missing key` 的 warn 在同一凭据状态下只记一次（登录/切号换桶后重新计数）。
 - 网络请求统一走 `shared/http.ts`：5s 超时/中止、8MB 上限、`Retry-After`、401/429/超时/网络/坏 JSON 归类、错误文本先脱敏再截断。provider 不再直接 `fetch`。
@@ -82,7 +83,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 
 - 会话累计与上下文占用是两种口径，见 `docs/token-accounting.md`；禁止用分页的 `session.message.list()` 聚合会话累计用量。
 - 性能（首字/速度）只算每个**已完成**的 assistant 步：速度守卫为 `time.streamed − firstContentStart ≥ 200ms` 且净生成 `≥ 300ms`，**无速度上限**；生成中沿用上一步的值。无实时估算、滑窗、滤波或定时器。改速度逻辑前先读 `docs/design-performance-footer.md`。
-- 子代理默认只读 `session.family()` 与 `SessionInfo` 聚合列；**展开时或运行中**按需 `message.sync(id)` 读子会话消息算首字 / 速度（运行中条目要在常驻第三行显示），不轮询、不持久化。耗时用 `(time.idle ?? time.updated) − time.created`，并用高水位钳住（步骤边界的旧 `idle` 会回跳）。**排序：running 优先 → 已完成按结束时刻（`idle ?? updated ?? created`）倒序**；默认只常驻最近 5 条已完成（`VISIBLE_DONE_ROWS`），其余折叠成 `还有 N 条已完成` 一行，running 不设上限（复用的老子代理会凭状态自动回到常驻区）。缓存率与会话区块共用 `cacheRateOf`。
+- 子代理默认只读 `session.family()` 与 `SessionInfo` 聚合列；**运行中或显示明细时**按需 `message.sync(id)` 读子会话消息算首字 / 速度，不轮询、不持久化。TUI 明细按逐条展开，桌面明细按[可见任务](docs/desktop-hud.md#仪表盘呈现)。耗时用 `(time.idle ?? time.updated) − time.created`，并用高水位钳住（步骤边界的旧 `idle` 会回跳）。**排序：running 优先 → 已完成按结束时刻（`idle ?? updated ?? created`）倒序**；默认只常驻最近 5 条已结束任务（`VISIBLE_DONE_ROWS`），其余折叠，running 不设上限（复用的老子代理会凭状态自动回到常驻区）。缓存率与会话区块共用 `cacheRateOf`。
 - **结局取 `SessionInfo.outcome`**（宿主在 `session.execution.succeeded/failed/interrupted` 时写 `idle_outcome`，见 `packages/core/src/session/projector.ts` 的 `projectIdle`）：只在 `running === false` 时采信（运行中它仍是上一轮的旧值），缺失才降级为「已停止」。**禁止用 `running=false` 推断成功**。卡片头用 `subagentCounts` 给三个状态胶囊：运行中 / 已停止 / 失败（灯 + 状态色数字、不写文字标签；数字 3 位、合计 6 位定宽右对齐，见 `AGENT_COUNT_NUM_WIDTH` / `AGENT_TOTAL_WIDTH`）。**三个计数互斥**：`running + stopped + failed = 总数`，`stopped` 只数非失败的已停止（`stopped = 总数 − running − failed`），未知/中断都进 `stopped`，失败不重复计入已停止。运行中/已停止为 0 仍显示，失败为 0 不渲染。
 
 # 更新与发版
@@ -90,7 +91,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - **版本号必须先问用户**：每次发版前用提问工具（`question`）把候选版本（沿用 `VERSION` / patch / minor / major）列给用户确认，**不得自行决定**；用户确认后再改 `VERSION` 并打 tag。
 - 版本唯一来源：`update/version.ts` 的 `VERSION`（SemVer）。流程：改 `VERSION` → commit 到 `main` → `git tag vX.Y.Z` → `git push origin vX.Y.Z`。**只发正式版 `vX.Y.Z`**（无预发布/构建元数据），tag 必须落在 `main` 上。
 - `.github/workflows/release.yml` 的链路固定为 `preflight → verify（复用 ci.yml）→ release → changelog`，workflow 级 `concurrency` 串行且不取消在跑的发布。preflight 校验正式 tag 正则、`VERSION` 精确一致、`git merge-base --is-ancestor` 证明 tag 来自 `main`；verify 就是整条 CI 门禁，**门禁失败不发版**。
-- 资产协议：`scripts/build-release-asset.sh "$TAG" dist` 产出 `opencode-hud-vX.Y.Z.tar.gz` + 同名 `.sha256`（可复现、拒绝链接/隐藏条目）。Release **先以 draft 创建并上传**，再从线上 `gh release download` 回读两个资产，用 sidecar 复核归档字节（sidecar 的存在性由下载路径隐含验证），全部通过才 `gh release edit --draft=false`。已公开的 Release 重跑直接失败「拒绝覆盖资产」；draft 重跑先按本次两个资产名 `gh release delete-asset` 再上传。**禁止 `--clobber` 与 `|| true`**。
+- 资产协议：CI 用 `scripts/build-release-asset.sh` 构建 `opencode-hud-vX.Y.Z.tar.gz` + 同名 `.sha256`（可复现、拒绝链接/隐藏条目）；Linux Bash、Windows PowerShell 都在隔离配置根安装同一份资产（替换下载传输，真实执行校验与落位）。Release 按 CI 返回的 artifact ID 取已验证的字节，**不重建**；先以 draft 创建并上传，再从线上 `gh release download` 回读两个资产，用 sidecar 复核归档字节，全部通过才 `gh release edit --draft=false`。已公开的 Release 重跑直接失败「拒绝覆盖资产」；draft 重跑先按本次两个资产名 `gh release delete-asset` 再上传。**禁止 `--clobber` 与 `|| true`**。
 - 发布顺序：先发 Release、后回推 `CHANGELOG.md`。回推 job 只允许提交 `CHANGELOG.md`（提交后额外断言 `git diff --name-only origin/main HEAD` 只有它），且每轮 `git fetch origin main` 后都比对 `git show "$TAG:CHANGELOG.md"` 与 `origin/main` 的同名字节，不一致即失败而不是覆盖；连续 3 次失败会明确报「Release 已发布，请手工合并」。**不要手改 `CHANGELOG.md`**（发版时会被全量覆盖）。
 - **Release 已发布后若只有 changelog job 失败，用 Re-run failed jobs 只重跑它**；整条 workflow 重跑会再次进入 release job，因公开态按设计失败。安装/更新/卸载共用目录锁、资产校验与旧名目录的手工清理，见「插件加载与安装」。
 - 更新检查走 `github.com/<repo>/releases/latest` 的 302 `Location`，**不要改 `api.github.com`**（未认证限流 60 次/小时，部分网络直接 403）。节流：成功 TTL 24h / 失败冷却 1h / 超时 8s；缓存写到 `pluginDataDir()/update-check.json`。
@@ -117,10 +118,12 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - `docs/superpowers/plans/2026-11-16-credential-rules.md` — 执行计划：宿主账号优先的凭据解析（Task 2）与额度状态机身份语义/宿主接线（Task 3）。
 - `docs/superpowers/plans/2026-11-16-verified-delivery.md` — 执行计划：受控 Release 资产与更新器、跨语言锁与脚本消费者/旧名结束、稳定资产构建、CI 与发版日志（Task 4–7）。
 - `docs/superpowers/plans/2026-11-16-validation-docs.md` — 执行计划：子代理计数互斥（Task 1）与文档收口/全分支验证（Task 8）。
+- `docs/superpowers/plans/2026-12-01-hud-reliability.md` — 可靠性改动计划：安装守住旧版、桌面性能限流、发布验证、额度别名。
 - `docs/reference-usage-monitor-refresh-cadence.md` — 外部高星用量监控项目的刷新间隔/退避样本与「网络端点 vs 本地读取」分档，用于判断本插件 5min 间隔是否合理。
 - `docs/desktop-hud.md` — 桌面 HUD 的宿主入口、双端共享边界、构建与验证；从此进入 `docs/desktop-plugin-positions.html` 的宿主位置示意。
 - `docs/provider-openai-quota.md` — OpenAI/ChatGPT 订阅额度：`wham/usage` 端点、真实响应、**只有 Codex 登录凭据可读**（token-sharing 401）与复验命令。
 - `.opencode/skills/managing-quota-providers/SKILL.md` — 供应商新增/修改/删除流程。
 - `CHANGELOG.md` — 发版自动生成，记录仍属 HUD 范围的变更。
-- `docs/audit-2026-11-16.md` — 2026-11-16 全项目审计：覆盖范围、已修问题、验证证据、16 组审查事项及后续用户确认（唯一长期审计入口）。
+- `docs/audit-2026-11-16.md` — 2026-11-16 全项目审计：覆盖范围、已修问题、验证证据、16 组审查事项及后续用户确认。
+- `docs/audit-2026-12-01.md` — 2026-12-01 项目审查：安装中断、桌面同步峰值、发布验证的证据与边界；不记录实施计划。
 - 新文档必须在同一次改动中登记到本节目录；代码注释只写不显然的原因/约束，来源、迁移、review 记录放 `docs/` 或本文件。

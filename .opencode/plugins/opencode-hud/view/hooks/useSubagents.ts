@@ -1,6 +1,7 @@
 // ─── ViewModel 片段：子代理列表 ───
-// 结构数据来自 SessionInfo（宿主聚合列）；首字/速度只对「展开中 或 运行中」的条目按需读子会话消息。
-// 心跳策略：仅存在运行中条目时开两条 interval（80ms 动画帧 / 1s 耗时），全 idle 立即停。
+// 结构数据来自 SessionInfo（宿主聚合列）；性能只对显示详情或运行中的条目按需读子会话消息。
+// 心跳策略：仅存在运行中条目时开 1s 耗时（TUI 另开 80ms 动画帧）；全 idle 立即停。
+// 桌面视图没有逐条展开、也不消费动画帧，用 { desktop: true } 只保留 1s。
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import type { HudData } from "./data.ts"
 import type { PerfMessage, SubagentInfo } from "../../model/types.ts"
@@ -15,10 +16,65 @@ import {
   type SubagentRow,
 } from "../../model/subagent.ts"
 
+const sameIDs = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, i) => id === b[i])
+
+// 桌面展开长历史会一次冒出几十条明细：同步分运行中/历史两条通道，
+// 各有在途上限，既不打满宿主请求，也不让历史占住运行任务的额度。
+// 上限属于整个桌面窗口，快速切会话时新旧 owner 共用同一份预算。
+const RUNNING_SYNC_LIMIT = 3
+const HISTORY_SYNC_LIMIT = 2
+
+type SyncLane = "running" | "history"
+
+export type SubagentSyncBudget = {
+  /** 取得一个该车道的在途名额；没有空位返回 undefined。release 可重复调用，只归还一次。 */
+  acquire(lane: SyncLane): (() => void) | undefined
+  /** 名额归还时通知；桌面窗口内的每个 useSubagents 实例据此继续排队。 */
+  onAvailable(listener: () => void): () => void
+}
+
+export function createSubagentSyncBudget(): SubagentSyncBudget {
+  const active: Record<SyncLane, number> = { running: 0, history: 0 }
+  const listeners = new Set<() => void>()
+  const limitOf = (lane: SyncLane) => lane === "running" ? RUNNING_SYNC_LIMIT : HISTORY_SYNC_LIMIT
+  return {
+    acquire(lane) {
+      if (active[lane] >= limitOf(lane)) return undefined
+      active[lane]++
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        active[lane]--
+        for (const listener of [...listeners]) listener()
+      }
+    },
+    onAvailable(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+export type UseSubagentsOptions = {
+  /** 桌面视图：明细常驻、无逐条展开，不需要 80ms 字形帧 */
+  desktop?: boolean
+  /** 桌面窗口级同步预算；未传时本实例自建一份（TUI 不使用） */
+  syncBudget?: SubagentSyncBudget
+}
+
 // sessionID 传 getter：组件体只执行一次，传值会把 family/content 钉在首帧的会话上。
-export function useSubagents(sessionID: () => string | undefined, data: () => HudData) {
+export function useSubagents(
+  sessionID: () => string | undefined,
+  data: () => HudData,
+  options?: UseSubagentsOptions,
+) {
+  const desktop = options?.desktop === true
+  const budget = options?.syncBudget ?? createSubagentSyncBudget()
   // 逐条展开态：组件级（侧边栏随会话重建，展开态不跨会话复用）
   const [expanded, setExpanded] = createSignal<Record<string, boolean>>({})
+  const [visibleDetails, setVisibleDetails] = createSignal<readonly string[]>([], { equals: sameIDs })
   const [subTick, setSubTick] = createSignal(0)
 
   // family() 是整棵家族（只增不减）且含 root 自己：排除自身与根会话（见 subagentIdsOf）
@@ -35,21 +91,21 @@ export function useSubagents(sessionID: () => string | undefined, data: () => Hu
       return subagentIds().filter((id) => data().session.status(id) === "running")
     },
     [],
-    { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) },
+    { equals: sameIDs },
   )
   const runningSet = createMemo(() => new Set(runningIds()))
 
-  // 需要读子会话消息的条目：已展开的 ∪ 运行中的。
-  // 运行中条目要在常驻行显示首字/速度，所以不能只按展开态取消息。
+  // TUI 逐条展开，桌面汇报可见的已结束条目，两者都保留运行中性能。
   // 逐秒重算，但内容相等时复用上一轮数组引用，避免下游 perf/effect 每秒重跑一边。
   const perfTargets = createMemo<string[]>(
     () => {
       const state = expanded()
       const running = runningSet()
-      return subagentIds().filter((id) => state[id] === true || running.has(id))
+      const visible = new Set(visibleDetails())
+      return subagentIds().filter((id) => state[id] === true || running.has(id) || visible.has(id))
     },
     [],
-    { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) },
+    { equals: sameIDs },
   )
 
   // 只对需要展示性能的条目读子会话消息：其余条目（未展开且已结束）不产生任何请求。
@@ -63,9 +119,87 @@ export function useSubagents(sessionID: () => string | undefined, data: () => Hu
   })
 
   // 展开 / 运行中时补一次子会话消息（宿主只给当前会话/标签页自动同步消息）。
-  // sync.run 成功后同 key 短路；失败静默，下次重算再试。
+  // 桌面：队列按当前可见目标重建，收历史、切会话时尚未发出的条目直接作废。
+  // TUI：保持原来的逐目标直接补一次。sync.run 成功后同 key 短路；失败静默。
+  // dedup 只覆盖一次连续可见期：目标离开可见集合后清掉，重新展开/重新挂载再交给宿主去重。
+  const startedSync = new Set<string>()
+  const inFlightSync = new Set<string>()
+  let desiredSync = new Set<string>()
+  let waitingRunning: string[] = []
+  let waitingHistory: string[] = []
+  let alive = true
+
+  const launchSync = (id: string, release: () => void) => {
+    if (startedSync.has(id) || inFlightSync.has(id)) {
+      release()
+      return
+    }
+    startedSync.add(id)
+    inFlightSync.add(id)
+    let result: Promise<unknown>
+    try {
+      result = Promise.resolve(data().session.message.sync(id))
+    } catch (error) {
+      result = Promise.reject(error)
+    }
+    result
+      .then(() => {
+        if (!desiredSync.has(id)) startedSync.delete(id)
+      })
+      .catch(() => {
+        startedSync.delete(id)
+      })
+      .finally(() => {
+        inFlightSync.delete(id)
+        release()
+      })
+  }
+
+  const pumpSync = () => {
+    if (!alive) return
+    while (waitingRunning.length > 0) {
+      const release = budget.acquire("running")
+      if (!release) break
+      launchSync(waitingRunning.shift()!, release)
+    }
+    while (waitingHistory.length > 0) {
+      const release = budget.acquire("history")
+      if (!release) break
+      launchSync(waitingHistory.shift()!, release)
+    }
+  }
+
+  const unsubscribeAvailable = desktop ? budget.onAvailable(pumpSync) : undefined
+
   createEffect(() => {
-    for (const id of perfTargets()) void data().session.message.sync(id).catch(() => {})
+    const targets = perfTargets()
+    if (!desktop) {
+      // TUI 保持原有取数：逐条展开，目标变化时直接补一次
+      for (const id of targets) void data().session.message.sync(id).catch(() => {})
+      return
+    }
+    const runningNow = runningSet()
+    if (!alive) return
+    desiredSync = new Set(targets)
+    for (const id of startedSync) {
+      if (!desiredSync.has(id) && !inFlightSync.has(id)) startedSync.delete(id)
+    }
+    waitingRunning = []
+    waitingHistory = []
+    for (const id of targets) {
+      if (startedSync.has(id) || inFlightSync.has(id)) continue
+      if (runningNow.has(id)) waitingRunning.push(id)
+      else waitingHistory.push(id)
+    }
+    pumpSync()
+  })
+
+  onCleanup(() => {
+    alive = false
+    desiredSync = new Set()
+    waitingRunning = []
+    waitingHistory = []
+    unsubscribeAvailable?.()
   })
 
   // 耗时高水位：跨 memo 重算保留，避免步骤边界的 idle 旧值把分钟数拉回去
@@ -118,10 +252,10 @@ export function useSubagents(sessionID: () => string | undefined, data: () => Hu
 
   createEffect(() => {
     if (!anyRunning()) return
-    const frameTimer = setInterval(() => setSpinnerFrame((v) => v + 1), SPINNER_INTERVAL_MS)
+    const frameTimer = desktop ? undefined : setInterval(() => setSpinnerFrame((v) => v + 1), SPINNER_INTERVAL_MS)
     const tickTimer = setInterval(() => setSubTick((v) => v + 1), 1000)
     onCleanup(() => {
-      clearInterval(frameTimer)
+      if (frameTimer !== undefined) clearInterval(frameTimer)
       clearInterval(tickTimer)
     })
   })
@@ -145,6 +279,7 @@ export function useSubagents(sessionID: () => string | undefined, data: () => Hu
     frame: spinnerFrame,
     toggle,
     collapseAll,
+    setVisibleDetails,
     activeProviderIDs,
   }
 }

@@ -1,6 +1,8 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
+  onCleanup,
   type Accessor,
   type JSX,
 } from "solid-js"
@@ -97,7 +99,7 @@ function metaLine(left: Read<string>, right?: Read<string | undefined>): HTMLEle
   return line
 }
 
-function taskTitle(row: Accessor<SubagentRow>, collapsible: boolean): HTMLElement {
+function taskTitle(row: Accessor<SubagentRow>): HTMLElement {
   const title = span("oc-hud-agent__title")
   const dot = span("oc-hud-agent__state-dot")
   dot.setAttribute("aria-hidden", "true")
@@ -105,30 +107,18 @@ function taskTitle(row: Accessor<SubagentRow>, collapsible: boolean): HTMLElemen
   bindText(heading, () => headingOf(row()))
   bindAttr(heading, "title", () => headingOf(row()))
   const state = span("oc-hud-agent__state")
-  const label = span()
-  bindText(label, () => STATUS_TEXT[row().state])
-  append(state, collapsible && icon("chevron", "oc-hud-agent__chevron"), label)
+  bindText(state, () => STATUS_TEXT[row().state])
   append(title, dot, heading, state)
   return title
 }
 
-function taskToggle(row: Accessor<SubagentRow>, onToggle: () => void): HTMLElement {
-  const head = button("oc-hud-agent__toggle")
-  bindAttr(head, "aria-expanded", () => row().expanded)
-  const summary = taskStats(row, false)
-  bindHidden(summary, () => row().expanded)
-  append(head, taskTitle(row, true), summary)
-  head.addEventListener("click", onToggle)
-  return head
-}
-
-function taskStats(row: Accessor<SubagentRow>, showCache: boolean): HTMLElement {
+function taskStats(row: Accessor<SubagentRow>): HTMLElement {
   const stats = span("oc-hud-agent__stats")
   append(
     stats,
     stat("耗时", () => fmtElapsed(row().elapsedMs)),
     stat("消耗", () => fmtTokens(row().tokens)),
-    showCache && cacheStat(row),
+    cacheStat(row),
   )
   return stats
 }
@@ -141,22 +131,16 @@ function taskDetails(row: Accessor<SubagentRow>): HTMLElement {
     box,
     metaLine(() => row().agentName ?? row().agent, () => row().providerName),
     model,
-    taskStats(row, true),
+    taskStats(row),
     perfRow(row),
   )
   return box
 }
 
-function agentRow(row: Accessor<SubagentRow>, onToggle: () => void): HTMLElement {
+function agentRow(row: Accessor<SubagentRow>): HTMLElement {
   const card = div("oc-hud-agent__row")
   bindAttr(card, "data-state", () => row().state)
-  const head = div()
-  show(head, () => row().running, () => taskTitle(row, false), () => taskToggle(row, onToggle))
-  const details = div()
-  const showDetails = () => row().running || row().expanded
-  bindHidden(details, () => !showDetails())
-  show(details, showDetails, () => taskDetails(row))
-  append(card, head, details)
+  append(card, taskTitle(row), taskDetails(row))
   return card
 }
 
@@ -176,8 +160,6 @@ function capsule(state: "running" | "stopped" | "failed", label: string, value: 
 function countsRow(props: {
   counts: Read<{ running: number; stopped: number; failed: number }>
   total: Read<string | undefined>
-  canCollapse: Read<boolean>
-  onCollapse: () => void
 }): HTMLElement {
   const head = div("oc-hud-agents__head")
   const caps = div("oc-hud-agents__counts")
@@ -192,12 +174,6 @@ function countsRow(props: {
     failed,
   )
 
-  const collapse = button("oc-hud-agents__collapse")
-  collapse.setAttribute("aria-label", "收起全部子代理详情")
-  collapse.addEventListener("click", props.onCollapse)
-  bindHidden(collapse, () => !props.canCollapse())
-  append(collapse, icon("minus", "oc-hud-agents__collapse-icon"), span("oc-hud-agents__collapse-text", "收起"))
-
   const total = div("oc-hud-agents__total")
   const label = span("oc-hud-agents__total-label", "合计")
   const value = span("oc-hud-agents__total-value")
@@ -205,56 +181,42 @@ function countsRow(props: {
   append(total, label, value)
   bindHidden(total, () => !props.total())
 
-  const actions = div("oc-hud-agents__actions")
-  append(actions, total, collapse)
-  bindHidden(actions, () => !props.total() && !props.canCollapse())
-  append(head, caps, actions)
+  append(head, caps, total)
   return head
 }
 
-function tailBody(rows: Read<readonly SubagentRow[]>, onToggle: (id: string) => void): HTMLElement {
+function taskList(rows: Read<readonly SubagentRow[]>): HTMLElement {
   const list = div("oc-hud-agent__list")
-  index(list, rows, (row) => agentRow(row, () => onToggle(row().id)))
+  index(list, rows, agentRow)
   return list
 }
 
 function subagentCard(props: SubagentSectionProps): HTMLElement {
   const [showAllDone, setShowAllDone] = createSignal(false)
   const parts = createMemo(() => visibleRows(props.rows()))
-  const anyExpanded = () => props.rows().some((row) => !row.running && row.expanded)
-  const anythingExpanded = () => anyExpanded() || showAllDone()
+  createEffect(() => {
+    const { head, tail } = parts()
+    const visibleDone = head.filter((row) => !row.running)
+    props.onVisibleDetails((showAllDone() ? [...visibleDone, ...tail] : visibleDone).map((row) => row.id))
+  })
+  onCleanup(() => props.onVisibleDetails([]))
   const counts = createMemo(() => subagentCounts(props.rows()))
   const total = createMemo(() => totalTokensText(props.rows()))
 
   const { root, body } = card(SECTION_SUBAGENT_TITLE, "agents")
-  append(
-    body,
-    countsRow({
-      counts,
-      total,
-      canCollapse: anythingExpanded,
-      onCollapse: () => {
-        setShowAllDone(false)
-        props.onCollapseAll()
-      },
-    }),
-  )
-
-  const list = div("oc-hud-agent__list")
-  index(list, () => parts().head, (row) => agentRow(row, () => props.onToggle(row().id)))
-  append(body, list)
+  append(body, countsRow({ counts, total }), taskList(() => parts().head))
 
   const tail = div("oc-hud-agent__tail")
   bindHidden(tail, () => parts().tail.length === 0)
   const more = button("oc-hud-agent__more")
   bindAttr(more, "aria-expanded", () => showAllDone())
   const moreText = span("oc-hud-agent__more-text")
-  bindText(moreText, () => `还有 ${parts().tail.length} 条已完成`)
+  bindText(moreText, () => showAllDone() ? "收起历史" : `更早的 ${parts().tail.length} 条`)
   append(more, icon("chevron", "oc-hud-agent__chevron"), moreText)
   more.addEventListener("click", () => setShowAllDone((value) => !value))
   const tailHost = div()
   bindHidden(tailHost, () => !showAllDone())
-  show(tailHost, () => showAllDone(), () => tailBody(() => parts().tail, props.onToggle))
+  show(tailHost, showAllDone, () => taskList(() => parts().tail))
   append(tail, more, tailHost)
   append(body, tail)
   return root
@@ -262,8 +224,7 @@ function subagentCard(props: SubagentSectionProps): HTMLElement {
 
 export type SubagentSectionProps = {
   rows: () => readonly SubagentRow[]
-  onToggle: (id: string) => void
-  onCollapseAll: () => void
+  onVisibleDetails: (ids: readonly string[]) => void
 }
 
 export function SubagentSection(props: SubagentSectionProps): JSX.Element {
