@@ -3,6 +3,17 @@
 本仓库所有重要变更记录于此，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [5.4.4](https://github.com/Just-Silver/opencode-hud/compare/v5.4.3...v5.4.4) - 2026-12-01
+
+
+### 修复
+
+- 修复桌面额度编码与面板滚动
+
+### 新功能
+
+- 适配 OpenCode Desktop HUD 并清理废弃实验
+- **desktop** 升级桌面仪表盘并发布 v5.4.4
 ## [5.4.3](https://github.com/Just-Silver/opencode-hud/compare/v5.4.2...v5.4.3) - 2026-11-27
 
 
