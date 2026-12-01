@@ -121,19 +121,12 @@
 ## [4.4.0](https://github.com/Just-Silver/opencode-hud/compare/v4.3.1...v4.4.0) - 2026-11-10
 
 
-### 文档
-
-- 修正桌面入口的验收与上游修复说明
-- 清理冻结文档中的失效桌面入口命令
-
 ### 新功能
 
-- 新增桌面 GUI 入口并钉 TUI Markdown 配色
 - 接入 OpenAI/ChatGPT 订阅额度查询
 
 ### 杂项
 
-- 冻结并移除桌面版 GUI 入口
 - 发布 4.4.0
 ## [4.3.1](https://github.com/Just-Silver/opencode-hud/compare/v4.3.0...v4.3.1) - 2026-11-04
 
@@ -156,13 +149,8 @@
 
 - 补全性能消息的 streamed 时间字段
 
-### 其他
-
-- 更新 provider-open-design.md
-
 ### 文档
 
-- 冻结桌面端开发，留存 2.2.0 实机验证结论
 - 子代理展开行首字与速度规格
 - 子代理首字与速度实现计划
 - 修正子代理性能的口径与文档矛盾
@@ -186,7 +174,6 @@
 ### 文档
 
 - 同步 AGENTS.md 的测试用例数（134）
-- 新增 OpenCode Desktop GUI 插件开发手册
 - TODO 记录 v4.6.0 清理改名迁移保护
 
 ### 杂项
@@ -230,22 +217,6 @@
 ### 文档
 
 - 补回 v3.2.0 的详细变更记录（git-cliff 覆盖了手写内容）
-
-### 新功能
-
-- 移除实时 token 功能，改为每步结束刷新（v4.0.0）（破坏性变更）
-## [3.2.0](https://github.com/Just-Silver/opencode-hud/compare/v3.1.2...v3.2.0) - 2026-10-21
-
-
-### 新功能
-
-- 实时速度改用事件驱动卡尔曼，token 估算改为可学习校准（v3.2.0）
-## [3.1.2](https://github.com/Just-Silver/opencode-hud/compare/v3.1.1...v3.1.2) - 2026-10-20
-
-
-### 修复
-
-- 实时速度改用活动时长并修复工具前后掉值（v3.1.2）
 ## [3.1.1](https://github.com/Just-Silver/opencode-hud/compare/v3.1.0...v3.1.1) - 2026-10-20
 
 
@@ -292,10 +263,6 @@
 ### 修复
 
 - 修复会话初始无事件时空边框占位
-
-### 文档
-
-- 记录 OpenDesign 额度 API 探测结论（API Key 无额度端点）
 ## [2.3.0](https://github.com/Just-Silver/opencode-hud/compare/v2.2.0...v2.3.0) - 2026-10-06
 
 
@@ -320,12 +287,6 @@
 
 - 分发回退为脚本安装（TUI 配置安装存在双 Solid 缺陷）
 
-### 文档
-
-- AGENTS 补充配置安装与 TUI 加载的坑（2.0.15 实测，供后续插件开发参考）
-- 新增 TODO 跟踪 opencode 未钉版本插件弹窗问题（上游 #50868，非本插件）
-- 记录 TUI 插件配置安装的源码级根因与方案 B（不使用 Solid）
-
 ### 新功能
 
 - 恢复启动时更新检查（磁盘缓存节流）并将插件数据移至自身目录
@@ -339,32 +300,17 @@
 ## [2.0.0](https://github.com/Just-Silver/opencode-hud/compare/v1.0.1...v2.0.0) - 2026-09-23
 
 
-### CI
-
-- 发版校验扩展为 tag/VERSION/package.json 三方一致
-
 ### 文档
 
-- 新增「配置安装」分发改造设计（spec）
 - Spec 自审修正（更新/卸载目标写法、发版上线次序、版本同源、成功标准措辞）
 - 需求变更——移除侧边栏更新横幅与更新检查（spec/plan 同步）
 - Plan 补充 Task 4 触发时的路径替换约定
 - 修正 plan Task1 files 覆盖断言（路径归一化）
-- 记录配置安装实测结论并同步 spec/plan（需 no-op ./server 入口）
 - Plan README 段落去掉侧边栏更新提示表述
-- README 改为配置安装（安装/更新/卸载/迁移）
-- AGENTS.md 同步配置安装分发约定
 - 修正终审指出的 AGENTS/release/plan 过期陈述
-
-### 新功能
-
-- 新增根 package.json（仅 ./tui 入口）并将版本升至 2.0.0
-- 增加 no-op ./server 入口（配置安装可达性的必要条件）并同步守护测试
-- 分发改为配置安装（移除脚本安装与运行时更新检查）（破坏性变更）
 
 ### 重构
 
-- 移除 install/uninstall 脚本（分发统一为配置安装）
 - 移除侧边栏更新横幅与更新检查模块（更新交由 opencode plugin update）
 ## [1.0.1](https://github.com/Just-Silver/opencode-hud/compare/v1.0.0...v1.0.1) - 2026-09-10
 

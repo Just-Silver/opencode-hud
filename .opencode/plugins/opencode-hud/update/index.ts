@@ -37,8 +37,6 @@ export type UpdateCheckCache = {
 // 更新提示信息（纯数据）
 export type UpdateInfo = {
   latestVersion: string // 远程最新 SemVer（去 v 前缀）
-  name: string // 展示名（默认 v<版本>）
-  body?: string // Release 说明（302 跳转拿不到；保留字段，将来改用 API 时可填）
 }
 
 // 缓存文件路径：插件自己的应用数据目录（见 shared/paths.ts）
@@ -89,15 +87,12 @@ export function markUpdated(now: number = Date.now(), cachePath: string = update
 export function resolveUpdate(
   local: string,
   remote: string | undefined,
-  name?: string,
-  body?: string,
 ): UpdateInfo | undefined {
   if (!remote) return undefined // 无 Release → 不提示
   if (!parseFormalTag(remote)) return undefined // 非正式 tag（预发布/裸版本/垃圾）→ 不提示
   const cmp = compareVersions(local, remote)
   if (cmp === undefined || cmp >= 0) return undefined // 非法/本地不落后（含开发版超前）→ 不提示
-  const version = remote.slice(1)
-  return { latestVersion: version, name: name ?? `v${version}`, body }
+  return { latestVersion: remote.slice(1) }
 }
 
 // 拉取远程最新 Release 的 tag；超时 / 任何失败 / 非受信跳转 → undefined（静默）

@@ -2,7 +2,7 @@
 // 结构数据来自 SessionInfo（宿主聚合列）；首字/速度只对「展开中 或 运行中」的条目按需读子会话消息。
 // 心跳策略：仅存在运行中条目时开两条 interval（80ms 动画帧 / 1s 耗时），全 idle 立即停。
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import { usePlugin } from "@opencode/plugin/tui"
+import type { HudData } from "./data.ts"
 import type { PerfMessage, SubagentInfo } from "../../model/types.ts"
 import { latestPerf } from "../../model/perf.ts"
 import {
@@ -16,9 +16,7 @@ import {
 } from "../../model/subagent.ts"
 
 // sessionID 传 getter：组件体只执行一次，传值会把 family/content 钉在首帧的会话上。
-export function useSubagents(sessionID: () => string | undefined) {
-  const ctx = usePlugin()
-
+export function useSubagents(sessionID: () => string | undefined, data: () => HudData) {
   // 逐条展开态：组件级（侧边栏随会话重建，展开态不跨会话复用）
   const [expanded, setExpanded] = createSignal<Record<string, boolean>>({})
   const [subTick, setSubTick] = createSignal(0)
@@ -27,16 +25,16 @@ export function useSubagents(sessionID: () => string | undefined) {
   const subagentIds = createMemo<string[]>(() => {
     const id = sessionID()
     if (!id) return []
-    return subagentIdsOf(id, ctx.data.session.family(id) ?? [], (other) => ctx.data.session.get(other)?.parentID)
+    return subagentIdsOf(id, data().session.family(id) ?? [], (other) => data().session.get(other)?.parentID)
   })
 
   // 运行中的 id 集合：perfTargets 与 rows 共用，避免同一轮为同一个 id 查两次 status
   const runningIds = createMemo<string[]>(
     () => {
       void subTick()
-      return subagentIds().filter((id) => ctx.data.session.status(id) === "running")
+      return subagentIds().filter((id) => data().session.status(id) === "running")
     },
-    undefined,
+    [],
     { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) },
   )
   const runningSet = createMemo(() => new Set(runningIds()))
@@ -50,7 +48,7 @@ export function useSubagents(sessionID: () => string | undefined) {
       const running = runningSet()
       return subagentIds().filter((id) => state[id] === true || running.has(id))
     },
-    undefined,
+    [],
     { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) },
   )
 
@@ -59,7 +57,7 @@ export function useSubagents(sessionID: () => string | undefined) {
   const subagentPerf = createMemo<Record<string, { ttftMs?: number; tps?: number }>>(() => {
     const out: Record<string, { ttftMs?: number; tps?: number }> = {}
     for (const id of perfTargets()) {
-      out[id] = latestPerf((ctx.data.session.message.list(id) ?? []) as PerfMessage[])
+      out[id] = latestPerf((data().session.message.list(id) ?? []) as PerfMessage[])
     }
     return out
   })
@@ -67,7 +65,7 @@ export function useSubagents(sessionID: () => string | undefined) {
   // 展开 / 运行中时补一次子会话消息（宿主只给当前会话/标签页自动同步消息）。
   // sync.run 成功后同 key 短路；失败静默，下次重算再试。
   createEffect(() => {
-    for (const id of perfTargets()) void ctx.data.session.message.sync(id).catch(() => {})
+    for (const id of perfTargets()) void data().session.message.sync(id).catch(() => {})
   })
 
   // 耗时高水位：跨 memo 重算保留，避免步骤边界的 idle 旧值把分钟数拉回去
@@ -77,12 +75,12 @@ export function useSubagents(sessionID: () => string | undefined) {
   const location = createMemo(() => {
     const id = sessionID()
     if (!id) return undefined
-    return (ctx.data.session.get(id) as { location?: { directory: string; workspaceID?: string } } | undefined)
+    return (data().session.get(id) as { location?: { directory: string; workspaceID?: string } } | undefined)
       ?.location
   })
-  const models = createMemo(() => (location() ? (ctx.data.location.model.list(location()) ?? []) : []))
-  const providers = createMemo(() => (location() ? (ctx.data.location.provider.list(location()) ?? []) : []))
-  const agents = createMemo(() => (location() ? (ctx.data.location.agent.list(location()) ?? []) : []))
+  const models = createMemo(() => (location() ? (data().location.model.list(location()) ?? []) : []))
+  const providers = createMemo(() => (location() ? (data().location.provider.list(location()) ?? []) : []))
+  const agents = createMemo(() => (location() ? (data().location.agent.list(location()) ?? []) : []))
 
   const rows = createMemo<SubagentRow[]>(() => {
     void subTick() // 运行中条目靠它刷新耗时
@@ -93,7 +91,7 @@ export function useSubagents(sessionID: () => string | undefined) {
     const catalog = { models: models(), providers: providers(), agents: agents() }
     const list: SubagentRow[] = []
     for (const id of subagentIds()) {
-      const info = ctx.data.session.get(id) as SubagentInfo | undefined
+      const info = data().session.get(id) as SubagentInfo | undefined
       if (!info) continue
       list.push(
         buildRow(info, {
@@ -138,7 +136,7 @@ export function useSubagents(sessionID: () => string | undefined) {
   // 运行中子代理在用供应商：直接吃已组装的行，避免重复 session.get/status。
   // 逐秒重算的 rows 会产出新数组，这里按内容比较压掉无变化的通知，
   // 否则额度 ViewModel 会跟着这枚 1s 心跳整块重算。
-  const activeProviderIDs = createMemo(() => runningProviderIDs(rows()), undefined, {
+  const activeProviderIDs = createMemo(() => runningProviderIDs(rows()), [], {
     equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
   })
 

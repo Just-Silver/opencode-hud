@@ -6,14 +6,14 @@
 
 # 仓库速览
 
-- 单一 opencode2 TUI 插件仓库，非 monorepo。**没有根 `package.json`、lockfile 或构建步骤**；测试用 Node 内建，不要为跑测试引入依赖或打包配置。
-- 唯一插件：`.opencode/plugins/opencode-hud/`，入口 `tui.tsx`（`Plugin.define id:"opencode-hud"`），注册两个 slot：
+- 单一 opencode2 HUD 插件仓库，非 monorepo。**没有根 `package.json` 或 lockfile**；测试用 Node 内建，桌面 bundle 在发布时用 Bun 构建，不引入运行时依赖。
+- 唯一插件：`.opencode/plugins/opencode-hud/`。TUI 入口 `tui.tsx`（`Plugin.define id:"opencode-hud"`），注册两个 slot：
   - `sidebar.content` → `view/Sidebar.tsx`（ViewModel：信号/memo/副作用都在这里）
   - `session.composer.top` → `footer.tsx` → `view/PerfFooter.tsx`（首字/速度，输入框正上方一行）
-- 桌面 GUI 入口（`gui-experimental.cjs`）与 Markdown 配色**已冻结并删除**，当前只服务 TUI；恢复方式与设计见 `docs/design-desktop-entry.md`。
-- **宿主源码在本机**：`D:\Code\Projects\Agents\opencode`（opencode 2.x 工作树，版本以它 `package.json` 为准）。核对宿主 API、slot 跨度、键位、内置 UI 行为时直接读这里（`packages/tui/src`、`packages/plugin/src`、`packages/client/src`、`packages/schema/src`），**不要先搜网**；文档里引用的 `packages/...` 行号即指这个目录。
+- 桌面窗口、主进程与必要的 Server 接口见 `docs/desktop-hud.md`；只适配 HUD 功能。
+- **宿主源码在本机**：`E:\Code\Projects\Agent\Externals\opencode`（opencode 2.x 工作树，版本以它 `package.json` 为准）。核对宿主 API、slot 跨度、键位、内置 UI 行为时直接读这里（`packages/tui/src`、`packages/plugin/src`、`packages/client/src`、`packages/schema/src`），**不要先搜网**；文档里引用的 `packages/...` 路径即指这个目录。
 - 目录职责：`model/` = 数据与纯函数；`quota/` = 供应商发现 + 凭据 + 查询；`shared/` = 通用纯函数；`view/` = Solid UI；`view/hooks/` = ViewModel（会话用量 / 子代理 / 额度 / 更新 / 共享秒级时钟）；`view/layout.ts` = 侧边栏几何常量唯一真源；`update/` = 更新检查与一键更新。
-- **相对导入必须带 `.ts`/`.tsx` 后缀**：运行时由 Bun 逐文件直接 import，没有打包器做后缀解析。
+- **相对导入必须带 `.ts`/`.tsx` 后缀**：TUI 与 Server 由宿主逐文件加载；桌面 bundle 不改变该规则。
 
 # 校验（改完必跑）
 
@@ -25,7 +25,7 @@
 npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=node --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --external:@opencode/plugin/tui --external:@opentui/solid --external:solid-js --outfile=$env:TEMP\opencode\tui-bundle-check.js
 ```
 
-- 没有 lint / typecheck / formatter 配置；esbuild 就是编译检查。
+- 没有 lint / typecheck / formatter 配置；TUI 用 esbuild 做语法检查，桌面按 `docs/desktop-hud.md` 构建并检查产物。
 - **CI（`.github/workflows/ci.yml`）的判定标准与本机一致**：ubuntu + windows 矩阵；`install/uninstall`、`key`（ubuntu 另加 `release-asset`）分组跑 `--test-reporter=tap` 并断言 `# skipped 0`。**skip 不算覆盖**，所以 CI 真实安装 bun（`1.3.14`，`key.test.ts` 的 `bun:sqlite` 用例依赖它）；本机跑全量前也要保证 `bun` 在 PATH。`release-asset` 组只在 ubuntu 单独跑并断言 0 skip；Windows 不单独跑该组，由全量测试兜底——Windows 的 PATH 常是 bsdtar，找不到 GNU tar 时该组按设计 skip 并打印原因。
 - CI 还会跑：全量 `node --test tests/*.test.ts`、`bash -n install.sh uninstall.sh`、PowerShell Parser 检查 `install.ps1`/`uninstall.ps1`、固定 `esbuild@0.28.2` 打包、`bun build` 冒烟、git-cliff 模板全量渲染。`release.yml` 的 verify 直接复用该 workflow，别另写一套门禁。
 - 运行冒烟：在本仓库启动 opencode（`.opencode/plugins/` 会被发现），侧边栏不出现 `sidebar.content` 崩溃即基本正常；额度/性能逻辑靠应用内 console 面板观察。
@@ -79,7 +79,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 
 # 数据口径（别自己发明）
 
-- 会话累计 token 取 `SessionInfo.tokens`（`usageFromTokens`）；**不能**对 `session.message.list()` 求和——宿主分页加载，未滚动的历史不在列表里。上下文占用取最后一条 `completed` compaction 之后、revert 边界之前的 `assistant` 消息的 token 和（compaction/user 的 tokens 不算；上限与上下文取同一条 assistant，按 providerID + id 匹配）。
+- 会话累计与上下文占用是两种口径，见 `docs/token-accounting.md`；禁止用分页的 `session.message.list()` 聚合会话累计用量。
 - 性能（首字/速度）只算每个**已完成**的 assistant 步：速度守卫为 `time.streamed − firstContentStart ≥ 200ms` 且净生成 `≥ 300ms`，**无速度上限**；生成中沿用上一步的值。无实时估算、滑窗、滤波或定时器。改速度逻辑前先读 `docs/design-performance-footer.md`。
 - 子代理默认只读 `session.family()` 与 `SessionInfo` 聚合列；**展开时或运行中**按需 `message.sync(id)` 读子会话消息算首字 / 速度（运行中条目要在常驻第三行显示），不轮询、不持久化。耗时用 `(time.idle ?? time.updated) − time.created`，并用高水位钳住（步骤边界的旧 `idle` 会回跳）。**排序：running 优先 → 已完成按结束时刻（`idle ?? updated ?? created`）倒序**；默认只常驻最近 5 条已完成（`VISIBLE_DONE_ROWS`），其余折叠成 `还有 N 条已完成` 一行，running 不设上限（复用的老子代理会凭状态自动回到常驻区）。缓存率与会话区块共用 `cacheRateOf`。
 - **结局取 `SessionInfo.outcome`**（宿主在 `session.execution.succeeded/failed/interrupted` 时写 `idle_outcome`，见 `packages/core/src/session/projector.ts` 的 `projectIdle`）：只在 `running === false` 时采信（运行中它仍是上一轮的旧值），缺失才降级为「已停止」。**禁止用 `running=false` 推断成功**。卡片头用 `subagentCounts` 给三个状态胶囊：运行中 / 已停止 / 失败（灯 + 状态色数字、不写文字标签；数字 3 位、合计 6 位定宽右对齐，见 `AGENT_COUNT_NUM_WIDTH` / `AGENT_TOTAL_WIDTH`）。**三个计数互斥**：`running + stopped + failed = 总数`，`stopped` 只数非失败的已停止（`stopped = 总数 − running − failed`），未知/中断都进 `stopped`，失败不重复计入已停止。运行中/已停止为 0 仍显示，失败为 0 不渲染。
@@ -107,7 +107,6 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - `docs/reference-opencode-quota.md` — 外部同类项目 opencode-quota 的可借鉴项（行语义/配速、HTTP、凭据、刷新、server+RPC、用量与工程化取舍）。
 - `docs/reference-multi-provider-quota.md` — 多订阅额度展示的同类实现（slkiser/opencode-quota 等）：分组/两级折叠/代表窗口/刷新与错误口径，及可借鉴清单。
 - `docs/superpowers/specs/2026-11-11-multi-provider-quota-design.md` — 额度区块展示全部已登录订阅的设计（发现/排序/折叠/验收）。
-- `docs/superpowers/specs/2026-09-24-config-install-design.md` — 配置安装改造的原始设计（**已废止**，历史快照；方法与根因见 `docs/config-install.md`）。
 - `docs/superpowers/specs/2026-11-02-subagent-perf-design.md` — 子代理展开行首字/速度的原始设计（历史快照；运行中也读消息、Inspector 改版等后续变更见 `docs/design-subagent-section.md`）。
 - `docs/superpowers/plans/` — 各次改动的历史实施计划（按日期；记录当时步骤与验收，不代表当前实现）。
 - `docs/superpowers/specs/2026-11-11-heavy-dashboard-design.md` — HUD 5.0 重型仪表盘：审计结论、Obsidian Amber 视觉系统、37 列几何、额度新鲜度与子代理结局口径、ViewModel 拆分。
@@ -118,12 +117,9 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - `docs/superpowers/plans/2026-11-16-verified-delivery.md` — 执行计划：受控 Release 资产与更新器、跨语言锁与脚本消费者/旧名结束、稳定资产构建、CI 与发版日志（Task 4–7）。
 - `docs/superpowers/plans/2026-11-16-validation-docs.md` — 执行计划：子代理计数互斥（Task 1）与文档收口/全分支验证（Task 8）。
 - `docs/reference-usage-monitor-refresh-cadence.md` — 外部高星用量监控项目的刷新间隔/退避样本与「网络端点 vs 本地读取」分档，用于判断本插件 5min 间隔是否合理。
-- `docs/reference-desktop-gui-plugins.md` — OpenCode Desktop GUI 插件（`./gui-experimental`）开发手册：构建/加载规则、窗口与主进程上下文、注册表、Ipc/存储/生命周期、排障；**§15 是 2.2.0 实机验证结论**（目录型插件三入口、server 可 import 什么、共用 RPC 契约、槽位真实跨度）。
-- `docs/design-desktop-entry.md` — 双入口设计与桌面 Markdown 配色的历史记录（**已冻结**）、恢复方式与后续 HUD 面板路线。
-- `docs/reference-realtime-tps.md` — 历史调研；实时 TPS 已在 v4.0.0 移除。
-- `docs/provider-open-design.md` — OpenDesign 额度探测：推理 API Key 无端点；Control Key 可查 preflight + wallet（未接入）。
+- `docs/desktop-hud.md` — 桌面 HUD 的宿主入口、双端共享边界、构建与验证；从此进入 `docs/desktop-plugin-positions.html` 的宿主位置示意。
 - `docs/provider-openai-quota.md` — OpenAI/ChatGPT 订阅额度：`wham/usage` 端点、真实响应、**只有 Codex 登录凭据可读**（token-sharing 401）与复验命令。
 - `.opencode/skills/managing-quota-providers/SKILL.md` — 供应商新增/修改/删除流程。
-- `CHANGELOG.md` — 发版自动生成、历史冻结；`TODO.md` — 跟踪中的上游问题。
+- `CHANGELOG.md` — 发版自动生成，记录仍属 HUD 范围的变更。
 - `docs/audit-2026-11-16.md` — 2026-11-16 全项目审计：覆盖范围、已修问题、验证证据、16 组审查事项及后续用户确认（唯一长期审计入口）。
 - 新文档必须在同一次改动中登记到本节目录；代码注释只写不显然的原因/约束，来源、迁移、review 记录放 `docs/` 或本文件。

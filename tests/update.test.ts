@@ -51,8 +51,7 @@ test("resolveUpdate：版本一致 → 不提示", () => {
 })
 
 test("resolveUpdate：本地落后 → 提示，v 前缀剥离", () => {
-  const u = resolveUpdate("1.0.0", "v1.1.0", "v1.1.0")
-  assert.deepEqual(u, { latestVersion: "1.1.0", name: "v1.1.0", body: undefined })
+  assert.equal(resolveUpdate("1.0.0", "v1.1.0")?.latestVersion, "1.1.0")
 })
 
 test("resolveUpdate：本地超前（开发版）→ 不提示", () => {
@@ -67,11 +66,6 @@ test("resolveUpdate：只认带 v 的正式 SemVer", () => {
   assert.equal(resolveUpdate("1.0.0", "v1.1.0-rc.1"), undefined)
   assert.equal(resolveUpdate("1.0.0", "1.1.0"), undefined)
   assert.equal(resolveUpdate("1.0.0", "v1.1.0.0"), undefined)
-  assert.deepEqual(resolveUpdate("1.0.0", "v1.1.0"), {
-    latestVersion: "1.1.0",
-    name: "v1.1.0",
-    body: undefined,
-  })
 })
 
 // ─── index.ts fetchLatestTag（mock fetch，302 跳转） ───
@@ -180,7 +174,7 @@ test("checkForUpdate：缓存新鲜 → 不联网，用缓存判断", async () =
     },
   })
   assert.equal(called, 0)
-  assert.deepEqual(info, { latestVersion: "99.0.0", name: "v99.0.0", body: undefined })
+  assert.equal(info?.latestVersion, "99.0.0")
 })
 
 test("checkForUpdate：失败冷却期内 → 不联网，无上次成功 → 不提示", async () => {
@@ -213,7 +207,7 @@ test("checkForUpdate：缓存过期 + 成功 → 联网并落盘（lastSuccessAt
     fetchTag: async () => "v99.0.0",
   })
   assert.deepEqual(written, { lastAttemptAt: now, lastSuccessAt: now, latest: "v99.0.0" })
-  assert.deepEqual(info, { latestVersion: "99.0.0", name: "v99.0.0", body: undefined })
+  assert.equal(info?.latestVersion, "99.0.0")
 })
 
 test("checkForUpdate：缓存过期 + 失败 → 仅更新 lastAttemptAt，保留上次成功值", async () => {
@@ -229,7 +223,7 @@ test("checkForUpdate：缓存过期 + 失败 → 仅更新 lastAttemptAt，保�
     fetchTag: async () => undefined,
   })
   assert.deepEqual(written, { lastAttemptAt: now, lastSuccessAt: now - 25 * H, latest: "v99.0.0" })
-  assert.deepEqual(info, { latestVersion: "99.0.0", name: "v99.0.0", body: undefined })
+  assert.equal(info?.latestVersion, "99.0.0")
 })
 
 test("checkForUpdate：非法/预发布不写入 latest，只推 lastAttemptAt", async () => {

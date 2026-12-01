@@ -102,13 +102,13 @@ Expected: `review.diff`；报告写 perf 与全量输出、四处文档改动位
 - Modify: `docs/config-install.md`
 - Modify: `docs/audit-2026-11-16.md`（§8 追加实施状态表）
 - Modify: `docs/design-subagent-section.md`（基准注记）
-- Verify: `AGENTS.md` 文档地图（四篇新文档已登记）、`README.md`/`TODO.md` 与已实施行为一致
+- Verify: `AGENTS.md` 文档地图与 `README.md` 和已实施行为一致
 - 不改：`docs/superpowers/specs/**`、`docs/superpowers/plans/**` 历史正文；`CHANGELOG.md`；`.gitignore`
 
 **规则（配置安装文档）：**
 - 顶部状态块写明：基线 = 源码 **2.2.6**（`D:/Code/Projects/Agents/opencode`）；本机安装 CLI **2.3.0**（单文件，未反编译/未实机）；标"需实机验证"的项不得写成已验证。
 - 按核验清单改写：① 拆 `opencode.json(c)`（server/GUI）与 `cli.json`（TUI-only）两个配置面，`plugin` 单数迁移仍成立；② npm 缓存新增 generation 子目录；③ 纯 TUI 包"不会加载"的条件限定为 `opencode.json`，并写 `plugin add` 的路由；④ `plugin list` 现在合并 TUI 配置项，`/api/plugin` 仍只列 server 侧；⑤ `tui.json` 只在迁移时读取，新配置写 `cli.json`；⑥ Windows `windowsHide` 已传但需实机；⑦ 双 Solid 根因仍是历史假设，2.2.6 有 TUI 配置通道但 2.3.0 未实测，`peerDependencies` 标"需复核"；⑧ `resolvePluginTarget` 已不存在，替代链为 `Npm.isInstallablePackage → Npm.add → Host.resolve` / `PackageSource.prepare → Host.resolve`。
-- 保留"本项目仍只支持脚本安装"的历史决策；不把 `docs/superpowers/specs/2026-09-24-config-install-design.md` 的废止设计回填。
+- 保留"本项目仍只支持脚本安装"的历史决策；不把已删除的 2026-09-24 配置安装废止设计回填。
 
 **规则（审计状态附录）：** 在 `docs/audit-2026-11-16.md` §8 末尾追加"实施状态（2026-11-16 决策落实）"表：每项给 `已实施 / 条件阻塞 / 按现状保留` 与计划任务编号（1→Task 8 文档、2–5→Task 2/3、6→Task 1、7–11→Task 4/5/6/7、12–16→按现状保留或 Task 8）。明确"§4 的原始建议与证据不回填"。
 
@@ -136,7 +136,7 @@ Run: `bash -n install.sh uninstall.sh`；PowerShell Parser 检查 →
 `pwsh -NoProfile -Command "foreach ($f in 'install.ps1','uninstall.ps1') { $t=$null;$e=$null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f),[ref]$t,[ref]$e)|Out-Null; if($e.Count){$e|%{Write-Error $_};exit 1} }"` → 0 error。
 Run: `python -c "import sys,yaml; [yaml.safe_load(open(f,encoding='utf-8')) for f in sys.argv[1:]]" .github/workflows/ci.yml .github/workflows/release.yml` → 无输出。
 Run: `git diff --check` → 无输出。
-Run: `git grep -n "opencode-tui-usage"` → 只命中 `docs/superpowers/**`、`CHANGELOG.md`、`TODO.md` 历史段。
+Run: `git grep -n "opencode-tui-usage"` → 只命中项目文档、迁移说明与发布记录，不命中运行时代码或脚本。
 
 - [ ] **Step 4: 隔离环境复验（沿用既有做法）**
 

@@ -36,4 +36,22 @@ const registered: ProviderRegistration[] = await discoverProviders()
 const { isQuotaProvider, getProviderApiUrl, getProviderRenderer, fetchQuota, listProviders, getProviderName } =
   createRegistry(registered)
 
-export { isQuotaProvider, getProviderApiUrl, getProviderRenderer, fetchQuota, listProviders, getProviderName }
+// 结构化导出：TUI / Server 直接把它交给 createQuotaBackend({ registry })
+const quotaRegistry = {
+  isQuotaProvider,
+  getProviderApiUrl,
+  getProviderRenderer,
+  fetchQuota,
+  listProviders,
+  getProviderName,
+}
+
+export {
+  isQuotaProvider,
+  getProviderApiUrl,
+  getProviderRenderer,
+  fetchQuota,
+  listProviders,
+  getProviderName,
+  quotaRegistry,
+}

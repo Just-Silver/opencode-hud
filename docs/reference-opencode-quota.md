@@ -133,13 +133,13 @@ ORDER BY active DESC, time_updated DESC, id DESC
 
 对方的结构：`core/`（纯数据与纯函数）← `plugin.ts`（server，唯一有 fs/sqlite/network 的地方）→ `rpc.ts`（纯 JSON Schema 契约）→ `tui/` 与 `gui/` 只做渲染。TUI 拿到的快照会剥离 server-only 的 `debug`/`exportPart`；RPC 只暴露 `snapshot`/`refresh`/`status`/`usage`/`settings` 等必要方法。
 
-这条路对我们**已经验证可行**：`docs/reference-desktop-gui-plugins.md` §15.1 实测目录插件可同时是 server + TUI + GUI，§15.3 实测 `Rpc.define` 是纯数据契约、TUI 与窗口用同一个 `ctx.client.rpc(definition)`；§15.2 也确认 server 里可用 `bun:sqlite`、`node:fs`、`child_process`、`fetch`。
+这条路对我们**已经验证可行**：目录型插件可同时是 server + TUI + GUI，`Rpc.define` 是纯数据契约、TUI 与窗口可用同一个 `ctx.client.rpc(definition)`，server 里可用 `bun:sqlite`、`node:fs`、`child_process`、`fetch`（当前桌面接线见 `docs/desktop-hud.md`）。
 
 收益：
 
 - 用官方 `ctx.integration`，不再直读 `credential` 表；
 - 多个 TUI/窗口共享一次抓取（现在每个 TUI 各自轮询）；
-- 将来桌面 GUI 可直接复用同一份契约，不必再做第二套后端（我们的 `gui-experimental.cjs` 也能进 server 登记）。
+- 桌面 HUD 复用同一份契约，不再维护第二套后端（入口与构建见 `docs/desktop-hud.md`）。
 
 成本：新增 `index.ts`（server 入口）+ RPC 契约 + 启动顺序/热重载验证；TUI 要处理 `serverId`/`revision` 与跨文件夹事件（可直接抄对方的 `ownFolderEvents` 思路）。**GUI 窗口里 `fs`/`child_process` 是 inert placeholder**（§15.6），更新器与任何 IO 都必须留在 server/TUI。
 

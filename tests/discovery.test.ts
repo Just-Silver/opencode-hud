@@ -41,5 +41,5 @@ test("自动发现：listProviders 只列已注册并启用的供应商，带显
 test("getProviderName：任意写法归一化命中，未注册返回 undefined", () => {
   assert.equal(getProviderName("opencode_go"), "OpenCode Go")
   assert.equal(getProviderName("OpenAI"), "OpenAI")
-  assert.equal(getProviderName("open-design"), undefined)
+  assert.equal(getProviderName("unregistered-provider"), undefined)
 })

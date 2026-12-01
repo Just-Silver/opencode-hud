@@ -100,7 +100,7 @@
 
 ```
 ▍⠋ Refactor API                    ▸
-▍ explore                  Open Design
+▍ explore                  Synthetic Provider
 ▍ DeepSeek V4.1 Flash            high
 ▍ 2m18s · 1.2M             缓存 98.4%
 ▍ 0.42s                   48 tok/s
@@ -121,7 +121,7 @@
 
 ```
   最终审查三库拆分（完整标题，按字符换行）
-  Reviewer                 Open Design
+  Reviewer                 Synthetic Provider
   Hy4 Flash Free                 high
   2m52s · 558k           缓存 88.5%
   2.94s                   207 tok/s

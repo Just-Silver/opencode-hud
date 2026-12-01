@@ -5,83 +5,41 @@
 //   · 兜底心跳：每 60s 探测一次凭据并补一次 load（发现登录 / 切号 / 漏排程）。
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import type { QuotaRow } from "../../model/types.ts"
-import type { QuotaDeps } from "../../model/quota.ts"
 import {
-  getQuotaStore,
   isQuotaRowOpen,
   nextWakeAt,
   orderQuotaProviders,
-  QUOTA_REFRESH_MS,
   QUOTA_TICK_MS,
   toggleQuotaRowState,
 } from "../../model/quota.ts"
-import { hostDirectory, hostIntegrationID } from "../../quota/host.ts"
-import { fetchQuota, getProviderApiUrl, getProviderName, getProviderRenderer, isQuotaProvider, listProviders } from "../../quota/index.ts"
-import { resolveProviderCredential } from "../../quota/key.ts"
+import type { QuotaBackend } from "../../quota/contract.ts"
 import { normID } from "../../shared/id.ts"
 
 // 已到点的目标被再次叫醒时的最小间隔：防止「时刻没前进」时 setImmediate 式空转
 const MIN_WAKE_MS = 250
 
-// 进程内单例（跨 render 持久；deps 仅首次创建时生效）
-let store: ReturnType<typeof getQuotaStore> | undefined
-function quotaStore(deps: QuotaDeps) {
-  if (!store) store = getQuotaStore(deps)
-  return store
-}
-
-// 凭据探测缓存：宿主按会话 keyed 重建侧边栏，放组件里会让 5min TTL 每次重建作废
-let probedAt = 0
-let probing = false
-let probedHits: string[] = []
-
 // 额度组的展开态：模块级，跨侧边栏重建保持
 let quotaRowOpen = new Map<string, boolean>()
 
-// 每次调用都现读宿主映射：setup 重绑（切目录/换宿主实例）后立即生效，不缓存第一个组件的 context
-function resolveCredential(pid: string) {
-  return resolveProviderCredential(pid, {
-    cwd: hostDirectory(),
-    integrationID: hostIntegrationID(pid),
-  })
-}
-
-export function useQuota(opts: {
-  currentPid: () => string | undefined
-  subagentPids: () => string[]
-}) {
-  const quota = quotaStore({
-    apiUrlFor: getProviderApiUrl,
-    resolveKey: resolveCredential,
-    fetch: fetchQuota,
-    // TUI 插件无 app.log API（client 为 HTTP 客户端）；console 输出被 OpenTUI 接管到应用内面板
-    log: (level, message) => {
-      if (level === "error") console.error(`[opencode-hud] ${message}`)
-      else console.warn(`[opencode-hud] ${message}`)
-    },
-  })
+export function useQuota(
+  opts: {
+    currentPid: () => string | undefined
+    subagentPids: () => string[]
+  },
+  backend: QuotaBackend,
+) {
+  const store = backend.store
 
   const [storeVer, setStoreVer] = createSignal(0)
   const [openVer, setOpenVer] = createSignal(0)
-  const [available, setAvailable] = createSignal<string[]>(probedHits)
+  const [available, setAvailable] = createSignal<string[]>(backend.available())
 
-  // 候选 = 本机有凭据的已启用供应商；5min TTL 只回答「有没有 token」，能否查额度交给首次请求
+  // 候选 = 本机有凭据的已启用供应商；探测缓存与并发去重由 backend 负责（本机直读 / 桌面走 RPC）。
   const probe = async () => {
-    if (probing) return
-    if (probedAt !== 0 && Date.now() - probedAt < QUOTA_REFRESH_MS) return
-    probing = true
     try {
-      const hits: string[] = []
-      for (const { id } of listProviders()) {
-        // null（有意跳过）与 undefined（无来源）都不算候选：没有可用凭据就不展示
-        const credential = await resolveCredential(id).catch(() => undefined)
-        if (credential) hits.push(id)
-      }
-      probedAt = Date.now()
-      probedHits = hits
-      setAvailable(hits)
-    } finally {
-      probing = false
+      setAvailable(await backend.probe())
+    } catch {
+      // 探测失败保留上一次候选；60s 心跳会再试（离线时 backend 也会通知重排）
     }
   }
   void probe()
@@ -95,7 +53,7 @@ export function useQuota(opts: {
   )
 
   // 只有注册了额度端点的供应商需要调度：其他供应商 load 只会刷日志
-  const quotaTargets = () => targets().filter((pid) => isQuotaProvider(pid))
+  const quotaTargets = () => targets().filter((pid) => backend.isQuotaProvider(pid))
 
   const rows = createMemo<QuotaRow[]>(() => {
     void storeVer() // 写库通知
@@ -105,17 +63,17 @@ export function useQuota(opts: {
     const currentPid = opts.currentPid()
     const now = Date.now()
     const base = targets().flatMap((pid) => {
-      const data = quota.get(pid)
+      const data = store.get(pid)
       if (!data || data.items.length === 0) return [] // 无数据不出现（含空条目）
       return [
         {
           pid,
-          name: getProviderName(pid) ?? pid,
-          renderer: getProviderRenderer(pid),
+          name: backend.getProviderName(pid) ?? pid,
+          renderer: backend.getProviderRenderer(pid),
           data,
           current: currentPid !== undefined && normID(pid) === normID(currentPid),
           open: false,
-          status: quota.status(pid, now),
+          status: store.status(pid, now),
         },
       ]
     })
@@ -144,7 +102,7 @@ export function useQuota(opts: {
   function scheduleWake() {
     clearWake()
     if (disposed) return
-    const next = nextWakeAt(quotaTargets().map((pid) => quota.nextCheckAt(pid)))
+    const next = nextWakeAt(quotaTargets().map((pid) => store.nextCheckAt(pid)))
     if (next === undefined) return
     wake = setTimeout(kick, Math.max(MIN_WAKE_MS, next - Date.now()))
   }
@@ -152,7 +110,7 @@ export function useQuota(opts: {
   // 逐供应商 load（是否真发请求由 store 判定）；全部落定后再排程，读到的才是请求后的截止时刻
   function kick() {
     if (disposed) return
-    const jobs = quotaTargets().map((pid) => quota.load(pid))
+    const jobs = quotaTargets().map((pid) => store.load(pid))
     if (jobs.length === 0) {
       scheduleWake()
       return
@@ -160,9 +118,9 @@ export function useQuota(opts: {
     void Promise.allSettled(jobs).then(() => scheduleWake())
   }
 
-  // 订阅 store 落定（成功/失败/空响应/切号）→ 刷新行数据 + 重排下一次检查
+  // 订阅数据/在线状态变化（成功/失败/空响应/切号/离线恢复）→ 刷新行数据 + 重排下一次检查
   onCleanup(
-    quota.subscribe(() => {
+    backend.subscribe(() => {
       setStoreVer((v: number) => v + 1)
       scheduleWake()
     }),

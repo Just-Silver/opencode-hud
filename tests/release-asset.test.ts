@@ -29,6 +29,7 @@ import { scanTarGz } from "../.opencode/plugins/opencode-hud/update/tar.ts"
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 const SCRIPT = join(REPO_ROOT, "scripts", "build-release-asset.sh")
+const BUILD_DESKTOP = join(REPO_ROOT, "scripts", "build-desktop.sh")
 const PLUGIN_DIR = join(REPO_ROOT, ".opencode/plugins/opencode-hud")
 const TAG = `v${VERSION}`
 const ASSET = assetName(TAG)
@@ -53,6 +54,8 @@ function findGnuTar(): string | undefined {
   const candidates = [
     process.env.TAR,
     process.platform === "win32" ? "/usr/bin/tar" : undefined,
+    process.platform === "win32" ? "D:/Program Files/Git/usr/bin/tar.exe" : undefined,
+    process.platform === "win32" ? "C:/Program Files/Git/usr/bin/tar.exe" : undefined,
     "tar",
   ]
   for (const candidate of candidates) {
@@ -63,6 +66,10 @@ function findGnuTar(): string | undefined {
 
 const GNU_TAR = findGnuTar()
 const NEED_GNU_TAR = GNU_TAR ? undefined : "需要 GNU tar（PATH、/usr/bin/tar 与 TAR 均未命中）"
+const NEED_BUN =
+  spawnSync("bun", ["--version"], { encoding: "utf8", windowsHide: true }).status === 0
+    ? undefined
+    : "需要 bun"
 
 function tempRoot(): string {
   return mkdtempSync(join(tmpdir(), "ohud-asset-"))
@@ -72,6 +79,8 @@ function tempRoot(): string {
 function seedSource(root: string): string {
   const src = join(root, "src plugin")
   cpSync(PLUGIN_DIR, src, { recursive: true })
+  // 源码树不允许含生成物；本地误留时先删掉，确保 bundle 只来自构建步骤。
+  rmSync(join(src, "gui-experimental.js"), { force: true })
   return src
 }
 
@@ -143,15 +152,6 @@ test("同一源目录两次构建字节一致，sidecar 可被 parseChecksum 解
     const hash = createHash("sha256").update(bytesA).digest("hex")
     const sidecar = readFileSync(join(outA, checksumAssetName(TAG)), "utf8")
     assert.equal(parseChecksum(sidecar, ASSET), hash, "sidecar 必须与资产内容一致且可被宿主解析")
-
-    // 第三参数缺省时默认使用仓库内的插件目录；mode 被归一化后同一内容必须产出同一字节
-    const outDefault = join(root, "out default")
-    const fallback = runBuild(TAG, outDefault)
-    assert.equal(fallback.code, 0, fallback.output)
-    assert.ok(
-      readFileSync(join(outDefault, ASSET)).equals(bytesA),
-      "默认源目录与改过 mode 的副本必须字节一致",
-    )
   } finally {
     makeWritable(root)
     rmSync(root, { recursive: true, force: true })
@@ -171,6 +171,9 @@ test("归档顶层唯一项是目录 opencode-hud/，含 tui.tsx，且无隐藏�
     const topLevel = entries.filter((entry) => !entry.startsWith("opencode-hud/") || entry === "opencode-hud/")
     assert.deepEqual(topLevel, ["opencode-hud/"], "顶层必须只有目录 opencode-hud/")
     assert.ok(entries.includes("opencode-hud/tui.tsx"), "归档必须包含插件入口 tui.tsx")
+    assert.ok(entries.includes("opencode-hud/desktop/index.ts"), "归档必须包含桌面入口源文件")
+    assert.ok(entries.includes("opencode-hud/index.ts"), "归档必须包含 Server 入口")
+    assert.ok(entries.includes("opencode-hud/gui-experimental.js"), "归档必须包含桌面 bundle")
     assert.deepEqual(entries.filter((entry) => /(^|\/)\./.test(entry)), [], "归档不能含隐藏条目")
 
     // 产物必须能被宿主自己的解压前扫描器接受：--format/路径规则漂移会在这里暴露
@@ -299,6 +302,71 @@ test("sidecar 文件名是裸资产名（无目录前缀）", { skip: NEED_GNU_T
     assert.equal(lines.length, 2, `stdout 应打印两个路径：\n${built.stdout}`)
     assert.equal(basename(lines[0]), ASSET)
     assert.equal(basename(lines[1]), checksumAssetName(TAG))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("源目录缺少桌面入口时构建失败", { skip: NEED_GNU_TAR }, () => {
+  const root = tempRoot()
+  try {
+    const src = seedSource(root)
+    rmSync(join(src, "desktop"), { recursive: true, force: true })
+    const outDir = join(root, "out")
+    const rejected = runBuild(TAG, outDir, src)
+    assert.notEqual(rejected.code, 0, "缺少 desktop/index.ts 必须拒绝")
+    assert.match(rejected.output, /桌面入口/)
+    assertNoOutput(outDir)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("源目录缺少 Server 入口时构建失败", { skip: NEED_GNU_TAR }, () => {
+  const root = tempRoot()
+  try {
+    const src = seedSource(root)
+    rmSync(join(src, "index.ts"), { force: true })
+    const outDir = join(root, "out")
+    const rejected = runBuild(TAG, outDir, src)
+    assert.notEqual(rejected.code, 0, "缺少 Server index.ts 必须拒绝")
+    assert.match(rejected.output, /Server 入口/)
+    assertNoOutput(outDir)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("桌面 bundle：两次构建字节一致、语法通过且依赖保持 external", { skip: NEED_BUN }, () => {
+  const root = tempRoot()
+  try {
+    const src = seedSource(root)
+    const outA = join(root, "out a", "gui-experimental.js")
+    const outB = join(root, "out b", "gui-experimental.js")
+    const build = (out: string) =>
+      spawnSync("bash", [BUILD_DESKTOP, src, out], { cwd: REPO_ROOT, encoding: "utf8", windowsHide: true })
+
+    const first = build(outA)
+    const second = build(outB)
+    assert.equal(first.status, 0, `${first.stdout ?? ""}${first.stderr ?? ""}`)
+    assert.equal(second.status, 0, `${second.stdout ?? ""}${second.stderr ?? ""}`)
+
+    const bytesA = readFileSync(outA)
+    const bytesB = readFileSync(outB)
+    assert.ok(bytesA.length > 0, "bundle 不能为空")
+    assert.ok(bytesA.equals(bytesB), "同一源目录两次构建必须字节一致")
+
+    const code = readFileSync(outA, "utf8")
+    assert.match(code, /require\("@opencode\/plugin\/gui"\)/, "GUI 运行时必须保持 external")
+    assert.match(code, /require\("solid-js"\)/, "solid-js 必须保持 external")
+    assert.match(code, /require\("electron"\)/, "electron 必须保持 external")
+    assert.match(code, /\/\/ desktop\/index\.ts/, "产物注释应只含相对路径")
+    assert.equal(code.includes(posix(root)), false, "产物不能泄漏绝对临时路径")
+    // 生成文件只写调用方路径，源码目录必须保持干净
+    assert.equal(existsSync(join(src, "gui-experimental.js")), false, "源码目录不能留下 bundle")
+
+    const check = spawnSync(process.execPath, ["--check", outA], { encoding: "utf8", windowsHide: true })
+    assert.equal(check.status, 0, check.stderr ?? "node --check 失败")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

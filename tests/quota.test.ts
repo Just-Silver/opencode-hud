@@ -128,8 +128,8 @@ test("orderQuotaProviders：当前 → 子代理在用 → 其余注册顺序，
 
 test("orderQuotaProviders：当前不在候选里也保留（仍走原有加载路径）", () => {
   assert.deepEqual(
-    orderQuotaProviders({ current: "open-design", subagentPids: [], available: ["openai"] }),
-    ["open-design", "openai"],
+    orderQuotaProviders({ current: "unregistered-provider", subagentPids: [], available: ["openai"] }),
+    ["unregistered-provider", "openai"],
   )
 })
 

@@ -196,16 +196,16 @@ test("buildRow：透传子代理最近一步的首字与速度", () => {
 
 test("subagentLabels：模型名按 providerID + id 匹配，同名别家不串", () => {
   const models = [
-    { id: "deepseek-v4.1-flash", providerID: "opendesign", name: "DeepSeek V4.1 Flash" },
+    { id: "deepseek-v4.1-flash", providerID: "synthetic", name: "DeepSeek V4.1 Flash" },
     { id: "deepseek-v4.1-flash", providerID: "other", name: "别家的同名模型" },
   ]
-  const providers = [{ id: "opendesign", name: "Open Design" }]
+  const providers = [{ id: "synthetic", name: "Synthetic Provider" }]
   const agents = [{ id: "qa", name: "QA" }]
   assert.deepEqual(
-    subagentLabels({ id: "deepseek-v4.1-flash", providerID: "opendesign" }, models, providers, agents, "qa"),
+    subagentLabels({ id: "deepseek-v4.1-flash", providerID: "synthetic" }, models, providers, agents, "qa"),
     {
       modelName: "DeepSeek V4.1 Flash",
-      providerName: "Open Design",
+      providerName: "Synthetic Provider",
       agentName: "QA",
     },
   )

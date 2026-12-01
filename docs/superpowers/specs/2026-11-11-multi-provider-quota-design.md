@@ -84,7 +84,7 @@ orderQuotaProviders(opts: {
 
 - 模块级 `const quotaRowOpen = new Map<string, boolean>()`（跨侧边栏重建保持，与 `Collapsible` 的 `collapseState` 同思路）。
 - 纯函数 `isQuotaRowOpen(pid, defaultPid, state)`：有显式记录用记录，否则 `pid === defaultPid`。
-- `defaultPid` = 当前会话供应商**在行集合里**的那个 pid；当前会话供应商没有额度数据（open-design / Zen / 没登录）时 **`defaultPid = undefined`，即全部折叠**——不猜测「第一条更重要」，避免展开一个跟当前工作无关的订阅。
+- `defaultPid` = 当前会话供应商**在行集合里**的那个 pid；当前会话供应商没有额度数据（未注册供应商 / Zen / 没登录）时 **`defaultPid = undefined`，即全部折叠**——不猜测「第一条更重要」，避免展开一个跟当前工作无关的订阅。
 - 点击组头 `onMouseDown` 切换并写入 map。
 - **独立开关，不做手风琴**：每组各自记录，允许同时展开多组（用户主动点开就是要看）。默认只展开一个只是因为 `defaultPid` 只有一个；不做「打开新的自动收起旧的」——那样点开第二组会把第一组的上下文弄丢。
 
@@ -169,7 +169,7 @@ export type QuotaRow = {
 | 某供应商首次请求失败、无缓存 | 无数据 → 该行不出现；后续按 pid 退避重试 |
 | 某供应商有旧数据后请求失败 | 保留旧数据（store 现有行为），不做 stale 标记 |
 | 切号 / 换 key | 指纹变化清空该 pid 数据 → 该行消失，新凭据首次成功后再出现 |
-| 当前会话供应商无额度端点（open-design / Zen） | 它不产生行、不加载、不记日志；其余订阅正常列出，**默认全部折叠**（不猜第一条），点击任意组展开 |
+| 当前会话供应商无额度端点（未注册供应商 / Zen） | 它不产生行、不加载、不记日志；其余订阅正常列出，**默认全部折叠**（不猜第一条），点击任意组展开 |
 | `opencode-go` 与 `opencode` 共用 Console 凭据 | `opencode` 未注册，不会重复出现 |
 | 显示名过长 / 未注册 pid | 截断到 12 列；未注册不出现在候选列表 |
 | 全部无数据 | 整个额度块（含标题）不渲染 |

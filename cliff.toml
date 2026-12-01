@@ -36,6 +36,31 @@ filter_unconventional = false
 
 # 提交类型 → CHANGELOG 分组标题（正则匹配消息前缀）
 commit_parsers = [
+  # 已废弃功能对应的历史提交按稳定 SHA 忽略。消息文本会随改写漂移，也不应在这里重复旧功能名；
+  # 新增条目只登记完整 40 位 SHA，删除对应历史时只删这一行。
+  { sha = "91610a8a29c80299ca0aa5f0734e14eaa32cfeaf", skip = true },
+  { sha = "d8a4c3dc68cd3b06a4e2d6781ae56b3c5746ec76", skip = true },
+  { sha = "8c5657eac2b37591ee3868b4059177155f9b934a", skip = true },
+  { sha = "df5a3cd50e78ca18630de99f1ec238b861e5c48c", skip = true },
+  { sha = "a77abb48d023804340df61b00f4f6f2fc37fb94e", skip = true },
+  { sha = "0b6a4d5ddf45cd3c054fd63a7437d9130a6318cf", skip = true },
+  { sha = "942b598d330c330c9e7ecf4c61af22099cfa6ecd", skip = true },
+  { sha = "bfbec1f872438d89dcaff93decbbcb55462dd87d", skip = true },
+  { sha = "326cc3391baaf69c6b43cca908d9ff4aa3229aff", skip = true },
+  { sha = "b925f52590df328f52db0a90bf24c53b6cd0f2f2", skip = true },
+  { sha = "1a6ea0e874577818637e6e60f134e7bf5ef7b2b0", skip = true },
+  { sha = "32ff7a53495eb0a087c7cb0827db15932b4c43d5", skip = true },
+  { sha = "2dc3ad874b1b0c7312298de0177d24c5f30467cc", skip = true },
+  { sha = "bb9d9a88357cc9097971029741474d9e7df8da2b", skip = true },
+  { sha = "047e0f513c6a5bc3e284abc5ed68ff863a41fbca", skip = true },
+  { sha = "dc3adaa1e8febb948e27006dba8ca585dc527345", skip = true },
+  { sha = "80312c5bb5d78049c4337c39707b155bbb9a83c3", skip = true },
+  { sha = "8f511f8fe3ae5efc4e97430c493b5d0064ef0a53", skip = true },
+  { sha = "890585d6d7283beedcab4e0f322c30e0d34e8fd6", skip = true },
+  { sha = "f103e387c4afa2ecd8313e962c2a6f1e2f3db8bd", skip = true },
+  { sha = "3730a131c7a90435e7d3c2730f8ac341463ce32c", skip = true },
+  { sha = "a1995633c3b95b21354cc1ee3501810ca51c5728", skip = true },
+  { sha = "0ed48ebf115510c314fe3bfea65d83c922c1d70a", skip = true },
   { message = "^feat",      group = "新功能" },
   { message = "^fix",       group = "修复" },
   { message = "^docs",      group = "文档" },

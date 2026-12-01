@@ -1,0 +1,184 @@
+<!doctype html>
+<!-- 职责：用交互示意图说明 OpenCode Desktop 2.4.3 的 GUI 插件位置及其显示条件；不写：插件实现、安装或数据口径。 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenCode Desktop 2.4.3 · 插件位置地图</title>
+  <style>
+    :root { color-scheme: dark; font: 14px/1.55 system-ui, sans-serif; background: #121315; color: #eeeff2; --line: #373b44; --muted: #b2b8c3; --ok: #94ddbb; --no: #ffa1a0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1040px; margin: auto; padding: clamp(12px, 3vw, 36px); }
+    h1 { font-size: clamp(21px, 4vw, 32px); margin: 0; }
+    p { margin: 5px 0; }
+    .sub, .muted { color: var(--muted); }
+    .sub { margin-bottom: 12px; }
+    .choices { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
+    button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px; background: #22252b; }
+    button:hover { background: #30343d; }
+    button:focus-visible, a:focus-visible { outline: 2px solid #d9e6ff; outline-offset: 2px; }
+    button[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
+    button[data-pick="gap"][aria-pressed="true"] { border-color: var(--no); color: var(--no); }
+    .mock { border: 1px solid var(--line); border-radius: 12px; background: #1a1c20; padding: 6px; display: grid; gap: 6px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+    .title { padding: 3px 6px; font-weight: 650; }
+    .tag { display: inline-block; border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-size: 12px; }
+    .workspace { display: grid; grid-template-columns: minmax(54px, 0.65fr) minmax(0, 5fr); gap: 6px; }
+    .projects, .chat, .side, .bottom { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: clamp(5px, 1vw, 10px); background: #24262d; }
+    .projects { font-size: 12px; color: var(--muted); }
+    .session { min-width: 0; display: grid; gap: 6px; }
+    .row { display: flex; gap: 6px; min-height: 244px; }
+    .chat { flex: 1; display: flex; min-width: 0; flex-direction: column; }
+    .chat .bar { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+    .chat .messages { flex: 1; margin: 7px 0; }
+    .message { background: #2a2e37; padding: 5px 7px; border-radius: 6px; margin: 5px 0; }
+    .composer { border: 1px solid var(--line); padding: 6px; border-radius: 7px; color: var(--muted); }
+    .pills { margin-bottom: 4px; }
+    .side { width: clamp(94px, 28%, 240px); flex: none; display: flex; flex-direction: column; }
+    .side .bar { justify-content: flex-start; }
+    .side button { padding: 2px 5px; font-size: 12px; }
+    .pane { flex: 1; margin: 6px 0 0; border-radius: 5px; padding: 6px; background: #1c1f25; }
+    .pane + .pane { border-top: 1px solid var(--line); }
+    .gap { width: clamp(46px, 18%, 144px); flex: none; display: grid; text-align: center; place-content: center; padding: 3px; border: 1px dashed var(--no); border-radius: 8px; background: #382326; color: #ffd4d0; font-size: 12px; }
+    .gap strong { font-size: 14px; }
+    .window-bottom { text-align: center; background: #282c34; padding: 2px; }
+    .hit { outline: 2px solid var(--ok); outline-offset: -1px; color: var(--ok); }
+    .details { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; padding: 7px 10px; min-height: 58px; }
+    #api { color: var(--ok); overflow-wrap: anywhere; }
+    #api.unsupported { color: var(--no); }
+    details { margin-top: 12px; }
+    summary { cursor: pointer; }
+    a { color: #a9c7fa; }
+    code { overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+    @media (max-width: 420px) { .workspace { grid-template-columns: 1fr; } .projects { display: none; } .side { width: 29%; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>OpenCode Desktop · 插件位置地图</h1>
+  <p class="sub">2.4.3 · 可点击的布局示意。绿色是宿主提供的位置，红框是原需求，不是可注册的槽位。网页不连接 OpenCode 服务。</p>
+  <nav class="choices" aria-label="选择要查看的插件位置">
+    <button data-pick="gap" aria-pressed="true">原需求红框</button>
+    <button data-pick="side" aria-pressed="false">右侧页签</button>
+    <button data-pick="split" aria-pressed="false">右栏上下分屏</button>
+    <button data-pick="bottom" aria-pressed="false">会话底部面板</button>
+    <button data-pick="header" aria-pressed="false">会话标题</button>
+    <button data-pick="pill" aria-pressed="false">输入框上方</button>
+    <button data-pick="panel-end" aria-pressed="false">页签栏末尾</button>
+    <button data-pick="location" aria-pressed="false">位置菜单</button>
+    <button data-pick="window-bottom" aria-pressed="false">窗口底部</button>
+    <button data-pick="titlebar" aria-pressed="false">窗口标题栏</button>
+    <button data-pick="code" aria-pressed="false">消息代码块</button>
+    <button data-pick="mobile" aria-pressed="false">窄屏入口</button>
+  </nav>
+  <section class="mock" aria-label="桌面会话结构示意">
+    <div class="bar title">
+      <span>OpenCode　·　项目会话</span>
+      <div><span class="tag" data-spot="titlebar" hidden>插件胶囊</span> <button id="toggle-side" type="button" aria-expanded="true" aria-controls="side">收起审查区</button></div>
+    </div>
+    <div class="workspace">
+      <div class="projects">项目列表<br>会话 01<br>会话 02</div>
+      <div class="session">
+        <div class="row">
+          <section class="chat" aria-label="会话列">
+            <div class="bar"><strong>会话标题</strong><span class="tag" data-spot="header" hidden>插件内容</span><span class="tag">项目 ▾</span></div>
+            <p class="message" data-spot="location" hidden>项目／位置菜单<br><span class="tag">插件菜单内容</span></p>
+            <div class="messages">
+              <div class="message">用户：查看这一轮用量。</div>
+              <div class="message">助手：这里是会话消息列。</div>
+              <div class="message" data-spot="code" hidden><code>代码块</code>　<span class="tag">自定义渲染／动作</span></div>
+              <div class="message" data-spot="mobile" hidden>窄屏切换器：<span class="tag">会话　·　更多 ▾　→　HUD</span></div>
+            </div>
+            <div class="pills" data-spot="pill" hidden><span class="tag">TTFT 1.2s · 48 t/s</span></div>
+            <div class="composer">输入框</div>
+          </section>
+          <div class="gap" id="gap"><strong>原需求红框</strong><span>这里没有官方槽位</span></div>
+          <section class="side" id="side" aria-label="右侧审查与文件区">
+            <div class="bar">
+              <button type="button" data-tab="review" aria-pressed="true">审查</button>
+              <button type="button" data-tab="file" aria-pressed="false">文件</button>
+              <button type="button" data-tab="hud" aria-pressed="false">HUD</button>
+              <span class="tag" data-spot="panel-end" hidden>插件动作</span>
+            </div>
+            <div class="pane" id="side-content">审查内容</div>
+            <div class="pane" data-spot="split" hidden><strong>HUD</strong><br>右栏下半部</div>
+          </section>
+        </div>
+        <div class="bottom" data-spot="bottom" hidden><strong>HUD 页签</strong>　<span class="muted">会话底部面板</span></div>
+      </div>
+    </div>
+    <div class="window-bottom" data-spot="window-bottom" hidden>窗口底部状态条 · 跨项目列表、会话和右栏</div>
+  </section>
+  <div class="details" aria-live="polite">
+    <strong id="api" class="unsupported">无官方挂载点</strong>
+    <p id="detail">红框只是标记目标位置，正式版没有这列。右侧的「HUD」页签是另一回事。</p>
+  </div>
+  <details>
+    <summary>其他扩展入口及核对依据</summary>
+    <p><code>SettingsPage</code> 可扩展设置页；<code>Command</code> 可进命令面板或输入框斜杠菜单；<code>MenuItem</code> 可进右栏的「+」菜单、添加服务器菜单和服务器行菜单；<code>MenubarItem</code> 可进应用菜单。这些都不是会话常驻区域。</p>
+    <p><code>usePanel().sidebar</code> 管的是所选面板内部的侧栏偏好，不是给会话增加一列；<code>ctx.embeds</code> 是在已有界面中放嵌入视图，不会新增槽位。TUI 的 <code>sidebar.content</code> 不适用于 Desktop。</p>
+    <p>旧调研所称「会话右侧」指 <code>Panel.region: "side"</code> 下的页签。2.4.3 中，用户还能拖动可拖页签做右栏上下分屏或移到会话底部；这不是新增 <code>Panel.region</code>。本 HUD 当前的固定页签不可拖。</p>
+    <p>依据：<a href="https://opencode.ai/docs/build/plugins/gui">官方 GUI SDK 文档</a>；本机 OpenCode 源码 <code>packages/plugin/src/gui/registries.ts</code>、<code>host-apis.ts</code> 与 <code>packages/app/src/session/screen.tsx</code>、<code>runtime/plugin/side-region.tsx</code>、<code>pane-drag.tsx</code>；并对照已安装 2.4.3 的渲染包。网页演示不等于在正式版逐项安装、运行插件。</p>
+  </details>
+</main>
+<script>
+  const locations = {
+    gap: ["无官方挂载点", "红框只是标记目标位置，正式版没有这列。右侧的「HUD」页签是另一回事。"],
+    side: ['Panel · region: "side"', "插件可提供完整内容，固定的是页签入口，不是内容。点「审查」或「文件」试试，HUD 内容会被切走。"],
+    split: ["Panel · 用户拖动页签", "右栏里的上／下两格，可同时看审查和 HUD。收起整个审查区时，两格一起隐藏。固定页签不可拖。"],
+    bottom: ["Panel · 用户拖动页签", "把可拖页签移到会话底部，可同时看右侧审查。它有自己的开关，不是右侧独立列，也不是 window.bottom。"],
+    header: ["Slot · session.header", "会话时间线标题行。适合短指标或按钮，不是独立栏；标题空间不足时可切成紧凑样式。"],
+    pill: ["ComposerPill", "输入框上方，适合首字、速度等短指标；可点开展示详情。本机宿主不在子代理会话渲染这行胶囊。"],
+    "panel-end": ["Slot · session.panel.end", "右栏顶部的页签条末尾，适合动作按钮；右栏收起时不显示。"],
+    location: ["Slot · session.location.menu", "会话的项目／位置下拉菜单内部，只在打开菜单时可见。"],
+    "window-bottom": ["Slot · window.bottom", "整个窗口底部、通知上方，横跨项目列表，不属于某个会话。"],
+    titlebar: ["TitlebarItem", "窗口标题栏／页签区域的胶囊按钮，不是会话专属空间。"],
+    code: ["CodeBlock / CodeBlockAction", "按语言渲染会话 Markdown 的完整围栏代码块，或在复制按钮旁加动作；不是任意消息位置。"],
+    mobile: ["Panel.mobile", "窄屏可用切换页签、更多菜单或抽屉，取决于注册方式；不是宽屏常驻栏。"],
+  };
+  const picks = [...document.querySelectorAll("[data-pick]")];
+  const tabs = [...document.querySelectorAll("[data-tab]")];
+  const spots = [...document.querySelectorAll("[data-spot]")];
+  const side = document.querySelector("#side");
+  const toggle = document.querySelector("#toggle-side");
+  const gap = document.querySelector("#gap");
+  const content = document.querySelector("#side-content");
+  const api = document.querySelector("#api");
+  const detail = document.querySelector("#detail");
+  let place = "gap", selected = "review", sideOpen = true;
+
+  function draw() {
+    for (const pick of picks) pick.setAttribute("aria-pressed", String(pick.dataset.pick === place));
+    for (const tab of tabs) {
+      tab.hidden = tab.dataset.tab === "hud" && (place === "split" || place === "bottom");
+      tab.setAttribute("aria-pressed", String(tab.dataset.tab === selected));
+    }
+    for (const spot of spots) {
+      spot.hidden = place !== spot.dataset.spot;
+      spot.classList.toggle("hit", !spot.hidden);
+    }
+    side.hidden = !sideOpen;
+    toggle.setAttribute("aria-expanded", String(sideOpen));
+    toggle.textContent = sideOpen ? "收起审查区" : "展开审查区";
+    gap.hidden = place !== "gap";
+    content.textContent = { hud: "HUD 内容 · 用量 / 额度 / 子代理", file: "文件内容", review: "审查内容" }[selected];
+    content.classList.toggle("hit", selected === "hud");
+    api.textContent = locations[place][0];
+    api.classList.toggle("unsupported", place === "gap");
+    detail.textContent = locations[place][1];
+  }
+
+  for (const pick of picks) pick.addEventListener("click", () => {
+    place = pick.dataset.pick;
+    selected = place === "side" ? "hud" : "review";
+    if (["side", "split", "panel-end"].includes(place)) sideOpen = true;
+    draw();
+  });
+  for (const tab of tabs) tab.addEventListener("click", () => { selected = tab.dataset.tab; draw(); });
+  toggle.addEventListener("click", () => { sideOpen = !sideOpen; draw(); });
+  draw();
+</script>
+</body>
+</html>

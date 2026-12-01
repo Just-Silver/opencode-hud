@@ -39,7 +39,7 @@ test("运行中卡片：耗时 · 消耗（左）与缓存率（右）在 30 列
 
 test("运行中卡片：Agent·供应商、模型·强度 两组双列在 30 列内同行", () => {
   assert.ok(
-    visualWidth("explore") + 1 + visualWidth("Open Design") <= AGENT_RUNNING_INNER,
+    visualWidth("explore") + 1 + visualWidth("Synthetic Provider") <= AGENT_RUNNING_INNER,
     "agent + 供应商名",
   )
   assert.ok(

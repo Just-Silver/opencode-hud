@@ -125,7 +125,6 @@ function RunningRow(props: { row: SubagentRow; frame: number; onToggle: () => vo
         leftColor={MUTED_COLOR}
         right={props.row.providerName}
         rightColor={SECONDARY_COLOR}
-        onToggle={props.onToggle}
       />
       <Show when={props.row.modelName ?? props.row.modelID}>
         <TwoCol
@@ -133,7 +132,6 @@ function RunningRow(props: { row: SubagentRow; frame: number; onToggle: () => vo
           leftColor={SECONDARY_COLOR}
           right={props.row.variant}
           rightColor={SECONDARY_COLOR}
-          onToggle={props.onToggle}
         />
       </Show>
       <TwoCol
@@ -142,7 +140,6 @@ function RunningRow(props: { row: SubagentRow; frame: number; onToggle: () => vo
         rightLabel={props.row.cacheRate === undefined ? undefined : "缓存"}
         right={props.row.cacheRate === undefined ? undefined : fmtPct(props.row.cacheRate)}
         rightColor={CACHE_COLOR}
-        onToggle={props.onToggle}
       />
       {/* 首字/速度：还没有可算样本时整行不渲染（不画空行、不显示占位） */}
       <Show when={fmtPerf(props.row.ttftMs, props.row.tps)}>
@@ -151,7 +148,6 @@ function RunningRow(props: { row: SubagentRow; frame: number; onToggle: () => vo
           leftColor={SECONDARY_COLOR}
           right={fmtTpsText(props.row.tps) || undefined}
           rightColor={SECONDARY_COLOR}
-          onToggle={props.onToggle}
         />
       </Show>
     </box>
@@ -302,7 +298,7 @@ export function SubagentSection(props: {
                 when={row().running}
                 fallback={<StoppedRow row={row()} onToggle={() => props.onToggle(row().id)} />}
               >
-                <RunningRow row={row()} frame={props.frame} />
+                <RunningRow row={row()} frame={props.frame} onToggle={() => props.onToggle(row().id)} />
               </Show>
             )}
           </Index>
@@ -319,7 +315,7 @@ export function SubagentSection(props: {
                     when={row().running}
                     fallback={<StoppedRow row={row()} onToggle={() => props.onToggle(row().id)} />}
                   >
-                    <RunningRow row={row()} frame={props.frame} />
+                    <RunningRow row={row()} frame={props.frame} onToggle={() => props.onToggle(row().id)} />
                   </Show>
                 )}
               </Index>

@@ -8,20 +8,19 @@
 //       Enter 由下方 keymap 绑定。
 // ⚠️ 响应式约束：组件函数体只执行一次，禁止 props 快照 const；状态一律用 signal。
 /** @jsxImportSource @opentui/solid */
-import { createSignal, Match, Show, Switch, type JSX } from "solid-js"
+import { Match, Show, Switch, type JSX } from "solid-js"
 import { usePlugin } from "@opencode/plugin/tui"
-import { applyUpdate } from "../update/apply.ts"
-import { markUpdated } from "../update/index.ts"
+import { installUpdate } from "../update/actions.ts"
 import { VERSION } from "../update/version.ts"
+import { useUpdateInstall } from "./hooks/useUpdateInstall.ts"
 import { ERROR_COLOR, SUCCESS_COLOR, MUTED_COLOR, WARNING_COLOR } from "./theme.ts"
-
-type Phase = "available" | "updating" | "done" | "failed"
 
 export function UpdateDialog(props: { version: string; onUpdated?: () => void }): JSX.Element {
   const ctx = usePlugin()
-  const [phase, setPhase] = createSignal<Phase>("available")
-  const [error, setError] = createSignal("")
-  const [running, setRunning] = createSignal(false)
+  const { phase, error, run } = useUpdateInstall(
+    () => installUpdate({ version: props.version }),
+    () => props.onUpdated?.(),
+  )
 
   // 居中展示（show→replace 会把 centered 重置为 false，故在内容渲染时再设置）
   ctx.ui.dialog.set({ centered: true })
@@ -31,30 +30,6 @@ export function UpdateDialog(props: { version: string; onUpdated?: () => void })
   // 重启：走 opencode 注册的全局命令 app.exit（官方 exit() → destroyRenderer 退出进程那条路径）
   // 与官方一致：不是自动重启进程，而是帮你退出应用，用户重新启动即可（会话在 server 侧自动恢复）
   const restart = () => ctx.keymap.dispatch("app.exit")
-
-  // 执行更新：成功后清缓存（横幅不再出现）并回调 onUpdated。
-  // applyUpdate 承诺不抛异常，这里仍兜底：否则弹窗会永久停在「正在更新」且无按钮。
-  const run = async () => {
-    if (running()) return
-    setRunning(true)
-    setPhase("updating")
-    try {
-      const result = await applyUpdate({ version: props.version })
-      if (result.ok) {
-        markUpdated()
-        setPhase("done")
-        props.onUpdated?.()
-      } else {
-        setError(result.message)
-        setPhase("failed")
-      }
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
-      setPhase("failed")
-    } finally {
-      setRunning(false)
-    }
-  }
 
   // Enter：available → 更新；done → 重启；failed → 关闭（Esc 由对话框系统处理）
   ctx.keymap.layer(() => ({

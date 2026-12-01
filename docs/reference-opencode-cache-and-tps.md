@@ -23,13 +23,11 @@
 可复用要点（均为纯函数、可离线单测）：
 
 - **精确采样**（`computePerfSample`）：`TTFT = 首个内容 part.time.start − time.created`；`TPS = (output+reasoning) / 净生成时长`；净生成时长 = `completed − firstStart − 工具执行区间并集`（并行重叠去重 + 钳位）。完成/无错误/非压缩/有产出才是样本。**本项目已采用，且是唯一的性能口径（v4.0.0）**。
-- ~~**实时估算**（`computeLivePerf`）~~：**本项目已明确不采用**（2026-10-21 移除全部实时链路：数字不稳、估算依赖无法从数据推出的参数）。保留记录：对方用 `estimateTokens(文本)` 估分子、`now − firstStart` 估分母，工具相位冻结。
 - **守卫与例外**：`MIN_GEN_MS=300`、`BUFFER_MS_PER_TOKEN=1.0`、整包参数守卫（缓冲 router 把工具参数整块吐出来 → 分子虚高，三阈值联动剔除），每条阈值都写了真实负载误杀率锚点。
 - **模型过滤**：会话跨模型时中位数失真 → 按消息 `providerID/modelID` 指纹过滤；回合口径取「该回合最后一条带指纹的步骤」整体计入/排除。
 - **体感 TPS**（对齐宿主 footer）：只用消息级 `time.streamed`（v2 专属且持久化），`Σtokens / Σ(streamed−created)`；无该字段（V1/旧会话）自动回落输出速度。
-- **token 估算画像**：`thinking 4.0 / answer 2.9 / code 3.7` ASCII 字/token，汉字 1.5 字/token，假名/全角 1 字/token，附 `benchmarks/tokenize-calibrate.mts` 在真库上标定。
 
-落地建议：**只做「最近一条有效步」**（本项目最终选择，v4.0.0 已实现）。实时块（`live.ts`）作为第二阶段：**本项目实测后放弃**，理由见 `docs/design-performance-footer.md` §3。
+落地建议：**只做「最近一条有效步」**（本项目最终选择，v4.0.0 已实现）。
 
 **我们已经能拿到的（2.0.32 实测类型）**：`SessionMessageAssistant` 顶层就有 `tokens: TokenUsageInfo {input, output, reasoning, cache:{read,write}}`、`cost`、`model: ModelRef`、`time:{created, streamed?, completed?}`、`content[]`、`error`、`finish`，还有 `session.usage.updated` / `session.usage.recorded` 事件。也就是说 TPS 分母（`streamed − created`）与分子（`output+reasoning`）都在，**缺的只是首字时刻**（见第 3 节的事件约束）。
 
@@ -56,24 +54,19 @@
 
 ## 3. 事件驱动 + 节流（涉及我们可能存在的刷新盲区）
 
-- `util.ts` 的 `createThrottledBumper`：**前沿 + 尾沿**节流（首个事件立即触发，间隔满后至多补一次），避免纯尾沿去抖在连续流下被饿死；`dispose` 清理挂起定时器。10 行纯函数、可单测。**本项目未采用**（v4.0.0 无高频刷新需求，`shared/throttle.ts` 已删除）。
+- `util.ts` 的 `createThrottledBumper`：**前沿 + 尾沿**节流（首个事件立即触发，间隔满后至多补一次），避免纯尾沿去抖在连续流下被饿死；`dispose` 清理挂起定时器。10 行纯函数、可单测。**本项目未采用**（没有高频刷新需求）。
 - 双通道：`partVersion`（`message.part.updated`/`message.updated`，100ms 节流）承载高频增量；`refreshTick`（仅 `session.updated`）承载会话级聚合变化。
 - `createBusyTick`：**只在 busy 时**建 250ms 心跳，空闲零 interval；`status` 不可用时回退「最后一条 assistant 未完成」。
 
 **修正（按 2.0.32 源码核对，此前判断偏保守）**：`data.session.message.list()` 返回的是 Solid store 代理数组（`store.session.message[sessionID]`），在 memo 里读它就是响应式依赖；`session.step.ended` 事件会 `assistant.tokens = event.data.tokens` 写回同一 store → memo 自然重算。所以**我们现有指标（token 聚合）在 step 结束时就会刷新，不存在盲区**，也不需要事件订阅。
 
-真正需要事件的地方只有两类：
-
-1. **亚 step 的实时指标**（TTFT/实时 TPS）：`session.text.delta` / `reasoning.delta` 只改 `text.text`，而我们不读文本 → 必须自己订阅并 bump 版本号；
-2. **首个文本 token 时刻**：宿主不写入消息（文本 part 无时间字段，见下），只能由 `session.text.started` / `session.reasoning.started` / `session.tool.input.started` 的 `event.created` 现场记录，历史消息无法补造。
-
-结论：把「事件 + 节流」**绑定到实时块功能**一起做，不要单独作为一项前置改造。
+首字取首条可用的 `reasoning` / `tool` part 时间（`text` part 无时间字段，历史消息无法补造）；本项目不订阅事件、不做高频刷新。
 
 **已核对的宿主事件契约**（`@opencode/plugin@2.0.32` + `@opencode/client@2.0.32` 的 d.ts，非文档推测）：
 
 - `context.data.on(type, handler)` 按 `OpenCodeEvent` 联合类型收窄；`context.data.listen(({name, details}) => …)` 是全量总线（注意参数是 `{name, details}`，参考项目里兼容了旧的 `wrapper.details ?? wrapper` 两种形状）。
 - 高频增量事件：`session.text.delta` / `session.reasoning.delta` / `session.tool.input.delta`（payload 带 `sessionID` + `assistantMessageID` + `delta`）；相位事件：`session.text.started|ended`、`session.reasoning.started|ended`、`session.tool.input.started|ended`、`session.tool.called|success|failed|progress`；步进：`session.step.started|streamed|ended|failed`；回合/其它：`session.idle`、`session.compaction.*`、`session.usage.updated|recorded`、`session.message.content.updated`。
-- **关键约束（决定了 TTFT 必须靠事件）**：`SessionMessageAssistant.content` 里 `text` part **没有任何时间字段**（只有 `reasoning` 有 `time.{created,completed}`），消息级只有 `time.{created, streamed?, completed?}`。所以「首个文本 token 到达时刻」只能来自 `session.text.started`（或 reasoning/tool.input 的 started）事件的 `created` —— 参考项目维护 `firstOutput: Map<messageID, number>` 正是为此，且历史消息无法补造（宁缺勿错）。
+- **关键约束**：`SessionMessageAssistant.content` 里 `text` part **没有任何时间字段**（只有 `reasoning` 有 `time.{created,completed}`），消息级只有 `time.{created, streamed?, completed?}`。因此首字只能取首条可用的 `reasoning` / `tool` part 时间；纯文本步与历史消息无法补造，宁缺勿错。
 - 工具时间在 `part.time.{created, ran, completed}`（`ran` = 开始执行），不是 `state.time`；`state` 有 `streaming|running|completed|error` 四态（V1 叫 `pending`）。
 
 ## 4. v2 适配层（值得抄的宿主能力用法）
@@ -118,7 +111,7 @@
 **落地形态（2.0.32 适配我们现状）**：
 
 - 持久化直接用 `context.storage.store("view", { initial: {...} })`，**不要**自己写 JSON 文件（宿主已做原子写 + 文件锁 + 跨实例同步）。注意 key 会被加上 `plugin.<id>.` 前缀并落成独立文件，所以按主题拆几个 key 比塞一个大对象更稳（一次写只锁一个文件）。
-- 切换入口走**已有的交互形态**：`Collapsible` 标题行 `onMouseDown`（现已用于折叠），需要更多开关时在区块内加可点行——不引入命令、不引入对话框。
+- 切换入口走**已有的交互形态**：区块标题行 `onMouseDown`（现已用于折叠），需要更多开关时在区块内加可点行——不引入命令、不引入对话框。
 - 偏好读写保持「纯函数算默认值 + store 只存用户显式改过的项」，避免注册表加字段时被旧值锁死。
 - 单语言界面下，注册表只需 `{ id, label, default }` 三段，不必照搬 i18n 的 `labelKey + Translation` 体系。
 
@@ -152,6 +145,5 @@
 1. 修 `quota/key.ts` 的 credential 查询（`active IS NOT 0` + `order by time_updated desc limit 1` + oauth `access`）——小改动、真实隐患；
 2. 给 provider fetch 加超时/中止，避免 `inFlight` 永久卡死；
 3. 常驻运行时：副作用从 `view/Sidebar.tsx` 上提到 `app` 槽，折叠/开关状态改存 `context.storage.store`；
-4. 会话级精确 TTFT / TPS / 延迟（纯函数 + 单测；首字时刻靠 `session.text.started` 等事件现场记录）；
-5. 流式实时块（事件 + 前沿尾沿节流 + 仅 busy 时的心跳），与第 4 步共用事件层；
-6. 子代理视图：`session.family()` 汇总 + 侧边栏内折叠展示（子会话不渲染侧边栏，需在主会话内呈现）。
+4. 会话级精确 TTFT / TPS / 延迟（纯函数 + 单测；首字取首条可用的 `reasoning` / `tool` part 时间）；
+5. 子代理视图：`session.family()` 汇总 + 侧边栏内折叠展示（子会话不渲染侧边栏，需在主会话内呈现）。

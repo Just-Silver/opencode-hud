@@ -283,13 +283,6 @@ export class QuotaStore {
   }
 }
 
-// 进程内单例（跨 render 持久，与重构前模块级 Map 语义一致；deps 仅首次创建时生效）
-let singleton: QuotaStore | undefined
-export function getQuotaStore(deps: QuotaDeps): QuotaStore {
-  if (!singleton) singleton = new QuotaStore(deps)
-  return singleton
-}
-
 // ─── 多订阅展示（纯函数，node 可测） ───
 export type QuotaOrderInput = {
   current: string | undefined

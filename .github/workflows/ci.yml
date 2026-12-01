@@ -50,6 +50,15 @@ jobs:
           tar --version | head -n 1
           command -v tar
 
+      - name: 桌面构建冒烟与语法检查
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/gui-experimental.js"
+          bash scripts/build-desktop.sh .opencode/plugins/opencode-hud "$OUT"
+          node --check "$OUT"
+          grep -q 'require("@opencode/plugin/gui")' "$OUT"
+
       - name: 安装/卸载脚本测试（skipped 必须为 0）
         shell: bash
         run: |
@@ -91,7 +100,10 @@ jobs:
 
       - name: Bash 语法检查
         shell: bash
-        run: bash -n install.sh uninstall.sh
+        run: |
+          for script in install.sh uninstall.sh scripts/build-desktop.sh scripts/build-release-asset.sh; do
+            bash -n "$script"
+          done
 
       - name: PowerShell 语法检查
         shell: pwsh

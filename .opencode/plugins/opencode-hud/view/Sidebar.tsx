@@ -4,6 +4,9 @@
 // 全部 Solid 信号/memo/副作用在 hooks 内创建（owner 上下文正确）。
 /** @jsxImportSource @opentui/solid */
 import { createMemo, Show, type JSX } from "solid-js"
+import { usePlugin } from "@opencode/plugin/tui"
+import { checkForUpdate } from "../update/index.ts"
+import type { QuotaBackend } from "../quota/contract.ts"
 import { Canvas } from "./Canvas.tsx"
 import { ContextSection } from "./ContextSection.tsx"
 import { QuotaSection } from "./QuotaSection.tsx"
@@ -12,16 +15,19 @@ import { UpdateBanner } from "./UpdateBanner.tsx"
 import { useQuota } from "./hooks/useQuota.ts"
 import { useSessionStats } from "./hooks/useSessionStats.ts"
 import { useSubagents } from "./hooks/useSubagents.ts"
-import { useUpdate } from "./hooks/useUpdate.ts"
+import { createUpdateNotice } from "./hooks/useUpdate.ts"
 
-export function Sidebar(props: { sessionID?: string }): JSX.Element {
+const useUpdate = createUpdateNotice(checkForUpdate)
+
+export function Sidebar(props: { sessionID?: string; quotaBackend: QuotaBackend }): JSX.Element {
+  const ctx = usePlugin()
   // 传 getter 而不是值：组件体只执行一次，快照会把 ViewModel 钉在首帧的会话上
-  const stats = useSessionStats(() => props.sessionID)
-  const agents = useSubagents(() => props.sessionID)
+  const stats = useSessionStats(() => props.sessionID, () => ctx.data)
+  const agents = useSubagents(() => props.sessionID, () => ctx.data)
   const quota = useQuota({
     currentPid: stats.providerID,
     subagentPids: agents.activeProviderIDs,
-  })
+  }, props.quotaBackend)
   const update = useUpdate()
 
   // 面板内容：会话用量 / 额度 / 子代理 / 更新提示；全无 → 整块不渲染（会话初始零占位）

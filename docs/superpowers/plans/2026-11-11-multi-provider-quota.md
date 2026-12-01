@@ -27,7 +27,7 @@
 ## Review Focus
 
 1. **已登录但查不了的供应商**（OpenAI API Key / token-sharing、未订 Go 的 Console 登录）：永远没有数据 → 不得出现空的组标题，也不能每 5min 刷日志。→ Task 3 的行集合过滤 + 冒烟 6。
-2. **当前会话供应商不是额度供应商**（open-design、Zen）：不得加载、不得记日志；其余订阅照常列出且**全部折叠**，区块不能空、也不能凭空展开一组。→ Task 2 的 `current` 保留用例 + Task 3 的守卫与 `defaultPid = undefined` + 冒烟 2。
+2. **当前会话供应商不是额度供应商**（未注册供应商、Zen）：不得加载、不得记日志；其余订阅照常列出且**全部折叠**，区块不能空、也不能凭空展开一组。→ Task 2 的 `current` 保留用例 + Task 3 的守卫与 `defaultPid = undefined` + 冒烟 2。
 3. **凭据中途失效 / 切号**：该行要在一次探测内消失，不能残留旧账号的数据行。→ Task 3 行集合以 `available` 为准 + 冒烟 5。
 4. **高度与 42 列宽度**：3 个订阅 + 当前展开时组头不换行、摘要不挤压名称、展开行不被裁。→ Task 3 名称截断 12 列、摘要 `wrapMode="none"`、组间无空行 + 冒烟 1。
 5. **切会话 / 侧边栏重建**：手动展开的组保持，未手动干预的组跟随当前供应商；重建不得重复发请求。→ Task 3 模块级 `quotaRowOpen` + 冒烟 3/4。
@@ -67,7 +67,7 @@ test("自动发现：listProviders 只列已注册并启用的供应商，带显
 test("getProviderName：任意写法归一化命中，未注册返回 undefined", () => {
   assert.equal(getProviderName("opencode_go"), "OpenCode Go")
   assert.equal(getProviderName("OpenAI"), "OpenAI")
-  assert.equal(getProviderName("open-design"), undefined)
+  assert.equal(getProviderName("unregistered-provider"), undefined)
 })
 ```
 
@@ -156,8 +156,8 @@ test("orderQuotaProviders：当前 → 子代理在用 → 其余注册顺序，
 
 test("orderQuotaProviders：当前不在候选里也保留（仍走原有加载路径）", () => {
   assert.deepEqual(
-    orderQuotaProviders({ current: "open-design", subagentPids: [], available: ["openai"] }),
-    ["open-design", "openai"],
+    orderQuotaProviders({ current: "unregistered-provider", subagentPids: [], available: ["openai"] }),
+    ["unregistered-provider", "openai"],
   )
 })
 
@@ -420,7 +420,7 @@ Expected: `Done in ...`。
 - [ ] **Step 9: 人工冒烟（需要真实订阅）**
 
 1. 同时登录 ≥2 个订阅 → 组头都出现，当前会话那组展开，其余一行，无换行（42 列）。
-2. 当前会话换成 open-design（无额度端点）→ 其余订阅正常列出且全部折叠（标题摘要带供应商名），console 无 `missing api url`、无 `missing key` 刷屏。
+2. 当前会话换成未注册供应商（无额度端点）→ 其余订阅正常列出且全部折叠（标题摘要带供应商名），console 无 `missing api url`、无 `missing key` 刷屏。
 3. 点折叠行 → 就地展开该供应商 bars；再点收起；其他组不受影响。
 4. 切换会话到另一供应商 → 未手动干预的组跟随切换；手动展开过的保持。
 5. 断开某订阅凭据（改 key / 退出登录）→ 5min 内该行消失（当前会话那个除外）。

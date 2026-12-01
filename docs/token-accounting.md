@@ -51,8 +51,7 @@
 | 当前供应商 ID | 最后一条带 `providerID`/`model` 的消息 | 最新语义，同上 |
 | 子代理列表 | `session.family(sessionID)` | 客户端 `listChildren` 走完全部分页（200/页）→ 全量 |
 | 子代理用量 / 耗时 / 标题 | 各子会话自己的 `SessionInfo`（`tokens`/`time`/`title`/`agent`） | 权威全量；耗时用 `time.idle` 并在 UI 侧高水位钳制 |
-| 性能（首字/速度） | 最新一条已完成 assistant 消息的「精确样本」（`session.message.list()` 内存投影，再逐条 `computePerfSample`） | 最新语义；纯内存，**不读 DB**、无实时估算 |
-| 额度 | 供应商 HTTP 端点（由 `providers/*.ts` 自持）+ 凭据解析 `quota/key.ts` | 凭据顺序：配置（cwd 起逐级向上 → 全局）→ DB `credential` 兜底 |
+| 性能（首字/速度） | 宿主消息投影中各自最近的有效样本 | 见 [性能指标](design-performance-footer.md) |
 | 更新提示 | `github.com/<repo>/releases/latest` 的 302 tag + 本地缓存文件 | 不用 `api.github.com`（未认证限流/403） |
 
 三条判据（以后加字段先归类，再选源）：
@@ -60,8 +59,6 @@
 1. **累计/总数** → 必须用宿主聚合列或自己维护的完整账本，绝不能用“渲染用的分页窗口”求和；
 2. **最新一条/当前状态** → 用消息窗口或事件即可，最新页一定包含它；
 3. **完整集合**（子代理、历史） → 必须确认分页已走完（`family()` 有；`message.list()` 没有，只能靠 `loadMore` 滚出来）。
-
-已知限制：`quota/key.ts` 的项目配置查找根是**进程 cwd**（`process.cwd()`），不是当前会话的 `location.directory`。opencode 从 A 目录启动、切到 B 目录的会话时，配置里的项目级 `providers.<id>.settings.apiKey` 覆盖可能读的是 A 的。全局配置根支持 `OPENCODE_CONFIG_DIR`、显式 `OPENCODE_DB` 也按宿主规则只读（配置根见 `README.md` 安装段，显式 DB 规则见 AGENTS「额度（quota/）」），但凭据查询仍不随会话目录或服务端频道变化；常见路径（全局配置 / Console 登录的 DB 凭据）不受影响，故暂未改。
 
 ## 与宿主 DB 对账
 

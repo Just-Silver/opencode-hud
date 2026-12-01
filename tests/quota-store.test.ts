@@ -66,8 +66,8 @@ test("resolveKey 为 undefined：只 warn 一次（60s 心跳不刷屏）", asyn
 test("未注册额度端点：静默跳过，不发请求、不写缓存、不记日志", async () => {
   const deps = makeDeps({ apiUrlFor: () => undefined })
   const store = new QuotaStore(deps)
-  assert.equal(await store.load("open-design"), false)
-  assert.equal(store.get("open-design"), undefined)
+  assert.equal(await store.load("unregistered-provider"), false)
+  assert.equal(store.get("unregistered-provider"), undefined)
   assert.equal(deps.fetchCalls.length, 0)
   assert.deepEqual(deps.logs, [])
 })
@@ -731,7 +731,7 @@ test("nextCheckAt：未注册端点 / 从未尝试 → undefined（不排程、�
   const deps = makeDeps({ apiUrlFor: (pid) => (pid === "opencode-go" ? "https://x/usage" : undefined) })
   const store = new QuotaStore(deps)
   assert.equal(store.nextCheckAt("opencode-go"), undefined)
-  assert.equal(store.nextCheckAt("open-design"), undefined)
+  assert.equal(store.nextCheckAt("unregistered-provider"), undefined)
 })
 
 test("nextCheckAt：成功后 = 上次尝试 + 5min；倒计时归零后 load 真发请求", async () => {

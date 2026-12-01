@@ -144,7 +144,7 @@ Expected: `review.diff`；报告写攻击 fixture 清单、Node 扫描结果与�
 - Create: `.opencode/plugins/opencode-hud/shared/lock.ts`
 - Modify: `.opencode/plugins/opencode-hud/update/apply.ts`（事务段加锁）、`shared/paths.ts`（删除旧名导出）、`install.sh`、`install.ps1`、`uninstall.sh`、`uninstall.ps1`
 - Modify: `tests/update-apply.test.ts`、`tests/install.test.ts`、`tests/uninstall.test.ts`、`tests/helpers/release-fixture.ts`（导出脚本夹具所需的攻击/合法归档）
-- Modify: `README.md`、`AGENTS.md`（安装/更新段）、`TODO.md`
+- Modify: `README.md`、`AGENTS.md`（安装/更新段）
 
 **Interfaces:**
 - `shared/lock.ts`：
@@ -216,7 +216,7 @@ Run: `git grep -n "opencode-tui-usage" -- install.sh install.ps1 uninstall.sh un
 Expected: **零命中**。
 Run: `git grep -nE "ls-remote|git clone|archive/refs/tags|main\\.tar\\.gz" -- install.sh install.ps1 .opencode`
 Expected: 零命中。
-Run: `git grep -n "opencode-tui-usage" -- README.md AGENTS.md TODO.md docs`
+Run: `git grep -n "opencode-tui-usage" -- README.md AGENTS.md docs`
 Expected: 允许命中，但每处只能是「手工删除旧目录/旧副本仍会加载」的迁移说明（Step 8 检查）。
 
 - [ ] **Step 7: 语法 + 全量**
@@ -229,9 +229,8 @@ Expected: 语法 0 error；全绿；`Done in`。
 - [ ] **Step 8: 文档同步（本任务行为）**
 
 - `README.md`：前置条件改为 `curl` + 系统 `tar` + `gzip`；Windows 要求 PowerShell 7 + `curl.exe >= 8.4.0` + 自带 `tar`；说明「脚本只安装带校验资产的最新正式 Release；脚本合入 main 到首个带资产 Release 发布之间暂不可用」「旧版 Release 缺资产会明确失败，不回退」。
-- `README.md`/`AGENTS.md`/`TODO.md`（三处都要，措辞一致）：**显著写明**「从 v4.1.x 升级或卸载后，旧目录不会被脚本自动删除；旧副本仍可能被宿主加载并与新安装重复注册相同 slot（侧栏、性能块重复渲染），必须手工删除后重启」。
+- `README.md`/`AGENTS.md`：**显著写明**「从 v4.1.x 升级或卸载后，旧目录不会被脚本自动删除；旧副本仍可能被宿主加载并与新安装重复注册相同 slot（侧栏、性能块重复渲染），必须手工删除后重启」。
 - `AGENTS.md`「安装/更新」：资产协议、锁、旧名兼容已结束（只描述现状与手工清理，不再要求源码清理）。
-- `TODO.md`：旧名迁移项标记为已结束（保留历史背景，不动其他条目）。
 - 不新增按内容探测旧副本/自动清理的逻辑。
 
 - [ ] **Step 9: 记录证据（不提交）**

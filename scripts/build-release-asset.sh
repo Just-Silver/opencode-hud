@@ -3,6 +3,8 @@
 # 用法: bash scripts/build-release-asset.sh <tag> <outDir> [srcPluginDir]
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
   printf '用法: bash %s <tag> <outDir> [srcPluginDir]\n' "$0" >&2
   exit 1
@@ -71,6 +73,8 @@ shopt -s nullglob dotglob
 check_source_tree "$SRC"
 shopt -u nullglob dotglob
 [ -f "$SRC/tui.tsx" ] || die "源目录缺少插件入口 tui.tsx：$SRC"
+[ -f "$SRC/index.ts" ] || die "源目录缺少 Server 入口 index.ts：$SRC"
+[ -f "$SRC/desktop/index.ts" ] || die "源目录缺少桌面入口 desktop/index.ts：$SRC"
 
 TMP="$(mktemp -d)" || die "无法创建临时目录"
 cleanup() {
@@ -78,10 +82,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 归档根名固定为 opencode-hud：调用方可以注入任意路径/目录名的源副本
-STAGE="$TMP/stage"
-mkdir -p "$STAGE/opencode-hud"
-cp -R "$SRC"/. "$STAGE/opencode-hud/" || die "无法复制源目录：$SRC"
+mkdir -p "$OUT_DIR" || die "无法创建输出目录：$OUT_DIR"
+[ -d "$OUT_DIR" ] || die "输出路径不是目录：$OUT_DIR"
 
 # 同一提交必须跨 checkout / umask / CI 机器复现：文件统一 0644、目录统一 0755，
 # 否则 mode 位会随源目录权限变化而改变归档字节。
@@ -98,25 +100,40 @@ normalize_modes() {
   done
   shopt -u nullglob
 }
-normalize_modes "$STAGE/opencode-hud"
 
-mkdir -p "$OUT_DIR" || die "无法创建输出目录：$OUT_DIR"
-[ -d "$OUT_DIR" ] || die "输出路径不是目录：$OUT_DIR"
+# 归档根名固定为 opencode-hud：调用方可以注入任意路径/目录名的源副本
+build_tree() {
+  local root="$1"
+  local stage="$root/stage"
+  mkdir -p "$stage/opencode-hud"
+  cp -R "$SRC"/. "$stage/opencode-hud/" || die "无法复制源目录：$SRC"
 
-BUILD_A="$TMP/a.tar.gz"
-BUILD_B="$TMP/b.tar.gz"
+  # 桌面 bundle 只进暂存副本：源码仓库不保留生成文件，字节由固定 Bun 版本与脚本规范化保证。
+  bash "$SCRIPT_DIR/build-desktop.sh" "$stage/opencode-hud" "$stage/opencode-hud/gui-experimental.js" \
+    || die "桌面入口打包失败：$SRC/desktop/index.ts"
+
+  normalize_modes "$stage/opencode-hud"
+}
 
 # --sort=name 固定遍历顺序，--mtime/--owner/--group/--numeric-owner 抹掉时间与归属，
 # --format=ustar 禁用 PAX/GNU 扩展（宿主扫描器只接受 USTAR），gzip -n 不写名字与时间戳。
-build_once() {
-  local out="$1"
-  ( cd "$STAGE" && LC_ALL=C "$TAR" \
+build_archive() {
+  local stage="$1" out="$2"
+  ( cd "$stage" && LC_ALL=C "$TAR" \
       --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --format=ustar \
       -cf - opencode-hud | gzip -n -9 > "$out" )
 }
-build_once "$BUILD_A" || die "构建归档失败"
-build_once "$BUILD_B" || die "构建归档失败"
-cmp -s "$BUILD_A" "$BUILD_B" || die "两次构建字节不一致，归档不可复现"
+
+# 两次完整构建（复制源、打桌面 bundle、归一化、打包）都必须字节一致：
+# 只重复打 tar 会漏掉 bundle 自身在临时目录/进程间的非确定性。
+BUILD_A="$TMP/a.tar.gz"
+BUILD_B="$TMP/b.tar.gz"
+
+build_tree "$TMP/build-a" || die "第一次完整构建失败"
+build_tree "$TMP/build-b" || die "第二次完整构建失败"
+build_archive "$TMP/build-a/stage" "$BUILD_A" || die "第一次归档失败"
+build_archive "$TMP/build-b/stage" "$BUILD_B" || die "第二次归档失败"
+cmp -s "$BUILD_A" "$BUILD_B" || die "两次完整构建字节不一致，归档不可复现"
 
 ENTRIES="$("$TAR" -tzf "$BUILD_A")" || die "无法读取构建产物"
 [ -n "$ENTRIES" ] || die "构建产物为空"
@@ -126,6 +143,9 @@ TOP_LEVEL="$(awk '! /^opencode-hud\// || $0 == "opencode-hud/"' <<< "$ENTRIES")"
 [ "$TOP_LEVEL" = "opencode-hud/" ] || die "归档顶层必须唯一且为目录 opencode-hud/：$(printf '%s' "$TOP_LEVEL" | tr '\n' ' ')"
 
 grep -qxF 'opencode-hud/tui.tsx' <<< "$ENTRIES" || die "归档中未找到插件入口 tui.tsx"
+grep -qxF 'opencode-hud/index.ts' <<< "$ENTRIES" || die "归档中未找到 Server 入口 index.ts"
+grep -qxF 'opencode-hud/desktop/index.ts' <<< "$ENTRIES" || die "归档中未找到桌面入口 desktop/index.ts"
+grep -qxF 'opencode-hud/gui-experimental.js' <<< "$ENTRIES" || die "归档中未找到桌面 bundle gui-experimental.js"
 
 # 源目录扫描已拒绝隐藏条目，这里再对产物复核一次：打包方式变化（例如改用 --transform）也要拦住
 HIDDEN="$(grep -E '(^|/)\.' <<< "$ENTRIES" || true)"

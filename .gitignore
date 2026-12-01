@@ -402,3 +402,6 @@ FodyWeavers.xsd
 
 # 视觉头脑风暴产物（本地临时，不入库）
 .superpowers/
+
+# 本地桌面 HUD bundle；发布时在归档暂存目录重建。
+/.opencode/plugins/opencode-hud/gui-experimental.js

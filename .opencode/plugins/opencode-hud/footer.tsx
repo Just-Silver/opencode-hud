@@ -1,8 +1,6 @@
 /** @jsxImportSource @opentui/solid */
-import { createMemo } from "solid-js"
 import { usePlugin } from "@opencode/plugin/tui"
-import { latestPerf } from "./model/perf.ts"
-import type { PerfMessage } from "./model/types.ts"
+import { useSessionPerformance } from "./view/hooks/useSessionPerformance.ts"
 import { PerfFooter } from "./view/PerfFooter.tsx"
 
 // 输入框上方性能行（首字 + 速度）。
@@ -12,11 +10,7 @@ import { PerfFooter } from "./view/PerfFooter.tsx"
 export function FooterPerf(props: { sessionID?: string }) {
   const ctx = usePlugin()
 
-  const perf = createMemo(() => {
-    const sid = props.sessionID
-    if (!sid) return { ttftMs: undefined, tps: undefined }
-    return latestPerf((ctx.data.session.message.list(sid) ?? []) as PerfMessage[])
-  })
+  const perf = useSessionPerformance(() => props.sessionID, () => ctx.data)
 
   return <PerfFooter sessionID={props.sessionID} ttftMs={perf().ttftMs} tps={perf().tps} />
 }
