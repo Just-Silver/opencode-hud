@@ -3,6 +3,12 @@
 本仓库所有重要变更记录于此，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [5.4.6](https://github.com/Just-Silver/opencode-hud/compare/v5.4.5...v5.4.6) - 2026-12-01
+
+
+### 修复
+
+- 更新提示移到 HUD 内容顶部，发布 v5.4.6
 ## [5.4.5](https://github.com/Just-Silver/opencode-hud/compare/v5.4.4...v5.4.5) - 2026-12-01
 
 
