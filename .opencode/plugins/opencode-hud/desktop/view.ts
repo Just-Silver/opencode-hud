@@ -260,8 +260,8 @@ export function HudView(props: HudViewProps): JSX.Element {
       rows: () => props.agents.rows(),
       onVisibleDetails: (ids) => props.agents.setVisibleDetails(ids),
     }) as unknown as Node
-    append(stack, usage, quotaSection(props.quota), agents,
-      updateBanner(props.update, (version) => props.onOpenUpdate(version)))
+    append(stack, updateBanner(props.update, (version) => props.onOpenUpdate(version)),
+      usage, quotaSection(props.quota), agents)
     return stack
   })
   return root

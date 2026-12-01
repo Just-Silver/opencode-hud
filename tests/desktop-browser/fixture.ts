@@ -188,10 +188,14 @@ const quota = {
   toggle: (_pid: string) => {},
 }
 
+const [updateVersion, setUpdateVersion] = createSignal<string | undefined>(undefined)
 const update = {
-  update: () => undefined,
-  show: () => false,
-  dismiss: () => {},
+  update: () => {
+    const version = updateVersion()
+    return version ? { latestVersion: version } : undefined
+  },
+  show: () => updateVersion() !== undefined,
+  dismiss: () => setUpdateVersion(undefined),
 }
 
 // 模拟桌面 setup 的窗口级预算：Panel 随会话重建，但预算跨 owner 共用。
@@ -232,6 +236,9 @@ window.addEventListener("unhandledrejection", (event) => errors.push(String(even
 const hudTest = {
   ready: true,
   setContextPct,
+  setUpdate(version: string | undefined) {
+    setUpdateVersion(version)
+  },
   setSession(id: string) {
     if (!(id in scenarios)) throw new Error(`未知会话：${id}`)
     setSessionSignal(id)

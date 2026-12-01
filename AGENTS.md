@@ -26,6 +26,11 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 ```
 
 - 没有 lint / typecheck / formatter 配置；TUI 用 esbuild 做语法检查，桌面按 `docs/desktop-hud.md` 构建并检查产物。
+- **桌面读的是 `gui-experimental.js` 产物，不是源码**：改过 `desktop/`、`shared/`、`model/` 或 `view/` 下任何桌面会用到的文件后，必须重跑构建，否则 TUI 变了而 GUI 毫无变化（产物是 `.gitignore` 里的本地文件，容易漏）：
+  ```bash
+  bash scripts/build-desktop.sh .opencode/plugins/opencode-hud .opencode/plugins/opencode-hud/gui-experimental.js
+  ```
+  构建后仍需重启 OpenCode Desktop——窗口内热重载不会重新打包，宿主缓存着已加载的 bundle。`tests/desktop-browser/` 走 esbuild 直编源码，**不会**替你发现「忘了构建」。
 - **CI（`.github/workflows/ci.yml`）的判定标准与本机一致**：ubuntu + windows 矩阵；`install/uninstall`、`key`（ubuntu 另加 `release-asset`）分组跑 `--test-reporter=tap` 并断言 `# skipped 0`。**skip 不算覆盖**，所以 CI 真实安装 bun（`1.3.14`，`key.test.ts` 的 `bun:sqlite` 用例依赖它）；本机跑全量前也要保证 `bun` 在 PATH。`release-asset` 组只在 ubuntu 单独跑并断言 0 skip；Windows 不单独跑该组，由全量测试兜底——Windows 的 PATH 常是 bsdtar，找不到 GNU tar 时该组按设计 skip 并打印原因。
 - CI 还会跑：全量 `node --test tests/*.test.ts`、逐个对安装、卸载及两份打包 Bash 脚本执行 `bash -n`、PowerShell Parser 检查 `install.ps1`/`uninstall.ps1`、固定 `esbuild@0.28.2` 打包、`bun build` 冒烟、git-cliff 模板全量渲染。`release.yml` 的 verify 直接复用该 workflow，别另写一套门禁。
 - 运行冒烟：在本仓库启动 opencode（`.opencode/plugins/` 会被发现），侧边栏不出现 `sidebar.content` 崩溃即基本正常；额度/性能逻辑靠应用内 console 面板观察。
@@ -115,6 +120,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - `docs/superpowers/specs/2026-11-11-quota-reset-relative-design.md` — 额度 `↻` 重置提示改为相对剩余时长、数据年龄 `0m` 的口径与验收。
 - `docs/superpowers/specs/2026-11-15-quota-refresh-countdown.md` — 组头「下次刷新倒计时」与秒级 UI 心跳：状态优先级、`nextCheckAt` 排程约束、格式化边界与测试清单。
 - `docs/superpowers/specs/2026-11-16-audit-decisions-design.md` — 2026-11-16 审计决策的落地设计：三个子系统边界、控制器裁定（凭据身份/供应链/锁/发版/旧名结束）、条件阻塞与残余风险。
+- `docs/superpowers/specs/2026-12-01-update-banner-top-design.md` — 更新提示移到 HUD 内容顶部的方案取舍（置顶/常驻/并入标题）与验收；不写更新检查节流与安装流程。
 - `docs/superpowers/plans/2026-11-16-credential-rules.md` — 执行计划：宿主账号优先的凭据解析（Task 2）与额度状态机身份语义/宿主接线（Task 3）。
 - `docs/superpowers/plans/2026-11-16-verified-delivery.md` — 执行计划：受控 Release 资产与更新器、跨语言锁与脚本消费者/旧名结束、稳定资产构建、CI 与发版日志（Task 4–7）。
 - `docs/superpowers/plans/2026-11-16-validation-docs.md` — 执行计划：子代理计数互斥（Task 1）与文档收口/全分支验证（Task 8）。

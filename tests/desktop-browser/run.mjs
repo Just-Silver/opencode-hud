@@ -219,6 +219,32 @@ async function testContextOnlyLabelsWarnings(page) {
   assert.doesNotMatch(await context.innerText(), /容量充足|接近上限/)
 }
 
+async function testUpdateBannerFirst(page) {
+  await page.evaluate(() => window.hudTest.setUpdate("9.9.9"))
+  const banner = page.locator(".oc-hud-update")
+  await banner.waitFor({ state: "visible" })
+
+  const order = await page.evaluate(() => {
+    const stack = document.querySelector(".oc-hud__stack")
+    const first = stack?.firstElementChild ?? null
+    const context = document.querySelector(".oc-hud-card")
+    const update = document.querySelector(".oc-hud-update")
+    return {
+      firstHasUpdate: !!first?.querySelector(".oc-hud-update"),
+      updateBeforeContext:
+        !!update && !!context && !!(update.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING),
+      text: update?.innerText ?? "",
+    }
+  })
+  assert.equal(order.firstHasUpdate, true, "更新提示应是 HUD 内容的第一个区块")
+  assert.equal(order.updateBeforeContext, true, "更新提示应排在上下文卡片之前")
+  assert.match(order.text, /9\.9\.9/, "更新提示应显示最新版本")
+
+  await page.locator(".oc-hud-update__dismiss").click()
+  await page.waitForFunction(() => !document.querySelector(".oc-hud-update"))
+  assert.deepEqual(page.__errors, [], `页面异常：${page.__errors.join(" | ")}`)
+}
+
 async function runCase(browser, name, sessionID, fn) {
   const page = await openPage(browser, sessionID)
   try {
@@ -247,6 +273,7 @@ try {
     ["新运行任务不被历史队列拖住", "root-long", testRunningNotBlocked],
     ["无子代理会话不发请求", "root-empty", testEmptySession],
     ["上下文常态不显示容量标签，接近上限仍提示", "root-context", testContextOnlyLabelsWarnings],
+    ["更新提示排在 HUD 内容最前", "root-context", testUpdateBannerFirst],
   ]
   for (const [name, sessionID, fn] of cases) {
     if (await runCase(browser, name, sessionID, fn)) passed++

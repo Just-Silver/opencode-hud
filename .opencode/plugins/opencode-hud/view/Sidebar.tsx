@@ -38,6 +38,8 @@ export function Sidebar(props: { sessionID?: string; quotaBackend: QuotaBackend 
   return (
     <Show when={hasContent()}>
       <Canvas>
+        {/* 更新提示：不依赖会话数据，置于内容最上方；子代理多时在底部会被滚出视野 */}
+        <UpdateBanner update={update.update()} onDismiss={update.dismiss} />
         <Show when={stats.usage()}>
           {(usage) => (
             <ContextSection
@@ -57,8 +59,6 @@ export function Sidebar(props: { sessionID?: string; quotaBackend: QuotaBackend 
           onToggle={agents.toggle}
           onCollapseAll={agents.collapseAll}
         />
-        {/* 更新提示：不依赖会话数据，放在最下方，轻量一行、可关闭 */}
-        <UpdateBanner update={update.update()} onDismiss={update.dismiss} />
       </Canvas>
     </Show>
   )
