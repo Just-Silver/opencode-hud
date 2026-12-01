@@ -25,11 +25,20 @@ const ok = (): UpdateRunResult => ({ code: 0, stdout: "", stderr: "" })
 // 假 tar：--strip-components=1 已剥离 opencode-hud/，入口直接落在 -C 目标根。
 // 生产代码以 cwd + 相对路径调用，所以相对目标要按 opts.cwd 解析。
 function fakeExtract(content: string): UpdateExec {
+  return fakeExtractFiles({ "tui.tsx": content })
+}
+
+// 同上，但写入整组文件（用于构造覆盖写入中途失败的分支）
+function fakeExtractFiles(files: Record<string, string>): UpdateExec {
   return async (_file, args, _timeout, opts) => {
     const dest = args[args.indexOf("-C") + 1]
     const target = opts?.cwd ? join(opts.cwd, dest) : dest
     mkdirSync(target, { recursive: true })
-    writeFileSync(join(target, "tui.tsx"), content)
+    for (const [name, content] of Object.entries(files)) {
+      const full = join(target, name)
+      mkdirSync(dirname(full), { recursive: true })
+      writeFileSync(full, content)
+    }
     return ok()
   }
 }
@@ -371,8 +380,8 @@ test("先校验后下载：第一个请求是 .sha256，之后才请求资产归
 })
 
 // 宿主 TUI 热重载会为本插件每个源文件的父目录开 fs.watch（view/、model/ …）。
-// Windows 上这些子目录句柄让「重命名插件目录」返回 EPERM（句柄允许删除与重命名
-// 自身，但拒绝父目录改名），更新必须降级为逐条目搬迁而不是直接失败。
+// Windows 上这些子目录句柄让「重命名插件目录」返回 EPERM、整树删除报 ENOTEMPTY，
+// 更新必须降级为文件级覆盖（不碰目录本身）。
 test("applyUpdate：宿主占用插件子目录（父目录 rename EPERM）时降级完成替换", async () => {
   const root = mkdtempSync(join(tmpdir(), "otu-root-"))
   const work = mkdtempSync(join(tmpdir(), "otu-work-"))
@@ -397,7 +406,7 @@ test("applyUpdate：宿主占用插件子目录（父目录 rename EPERM）时�
     assert.deepEqual(result, { ok: true })
     assert.equal(readFileSync(join(pluginDir, "tui.tsx"), "utf8"), "new")
     assert.equal(existsSync(join(pluginDir, "a.ts")), false, "旧版独有文件不能残留")
-    assert.equal(existsSync(join(pluginDir, "sub")), false, "旧版独有目录不能残留")
+    assert.equal(existsSync(join(pluginDir, "sub", "deep.ts")), false, "旧版独有文件不能残留")
     assert.deepEqual(discoverableDirs(dirname(pluginDir), pluginDir), [])
   } finally {
     restoreFs()
@@ -445,8 +454,9 @@ test("installAtomically：子目录被 fs.watch 占用时仍完成整目录替�
   }
 })
 
-// 降级路径的失败面：新副本落位失败时必须把搬走的旧条目原样搬回
-test("applyUpdate：降级替换时新副本落位失败，旧版完整恢复", async () => {
+// 降级路径的失败面：覆盖写入失败时必须用备份把旧版原样还原。
+// 只读文件让 copyFileSync 必然 EPERM；rename 也被挡住，确保只走覆盖路径。
+test("applyUpdate：降级替换写入失败时用备份完整还原旧版", async () => {
   const root = mkdtempSync(join(tmpdir(), "otu-root-"))
   const work = mkdtempSync(join(tmpdir(), "otu-work-"))
   const pluginDir = makePluginDir(root, "old")
@@ -455,10 +465,11 @@ test("applyUpdate：降级替换时新副本落位失败，旧版完整恢复", 
   writeFileSync(join(pluginDir, "sub", "deep.ts"), "old-deep")
   const realRename = fs.renameSync
   const locked = (message: string) => Object.assign(new Error(message), { code: "EPERM" })
+  const readOnly = join(pluginDir, "tui.tsx")
+  fs.chmodSync(readOnly, 0o444)
   try {
     injectFs("renameSync", (src: string, dest: string) => {
       if (String(src) === pluginDir) throw locked("EPERM: simulated 旧目录被占用")
-      if (String(dest) === pluginDir) throw locked("EPERM: simulated 提升失败")
       return realRename(src, dest)
     })
     const result = await applyUpdate({
@@ -466,16 +477,16 @@ test("applyUpdate：降级替换时新副本落位失败，旧版完整恢复", 
       pluginDir,
       workDir: work,
       fetch: releaseServer(validArchive()).fetchImpl,
-      exec: fakeExtract("new"),
+      exec: fakeExtractFiles({ "a.ts": "new-a", "tui.tsx": "new" }),
     })
     assert.equal(result.ok, false)
-    if (!result.ok) assert.ok(result.message.includes("提升失败"), result.message)
+    if (!result.ok) assert.ok(/EPERM|permission/.test(result.message), result.message)
     assert.equal(readFileSync(join(pluginDir, "tui.tsx"), "utf8"), "old")
-    assert.equal(readFileSync(join(pluginDir, "a.ts"), "utf8"), "old-a")
+    assert.equal(readFileSync(join(pluginDir, "a.ts"), "utf8"), "old-a", "已写入的文件必须还原")
     assert.equal(readFileSync(join(pluginDir, "sub", "deep.ts"), "utf8"), "old-deep")
-    assert.deepEqual(discoverableDirs(dirname(pluginDir), pluginDir), [])
   } finally {
     restoreFs()
+    fs.chmodSync(readOnly, 0o666)
     rmSync(root, { recursive: true, force: true })
     rmSync(work, { recursive: true, force: true })
   }
@@ -724,8 +735,10 @@ test("成功与失败都只释放自己的锁", async () => {
     assert.equal(readFileSync(join(lockDir, "owner"), "utf8"), "tool=uninstall\npid=7\nstartedAt=1\ntoken=foreign\n")
     rmSync(lockDir, { recursive: true, force: true })
 
-    // 自己拿锁后事务失败：只释放自己的锁（整条 rename 链都失败时降级也救不回来）
+    // 自己拿锁后事务失败：只释放自己的锁（覆盖写入失败 → 还原后仍失败）
     const work2 = mkdtempSync(join(tmpdir(), "otu-work-"))
+    const readOnly = join(pluginDir, "tui.tsx")
+    fs.chmodSync(readOnly, 0o444)
     try {
       injectFs("renameSync", () => {
         throw Object.assign(new Error("EPERM: simulated 目录被占用"), { code: "EPERM" })
@@ -740,6 +753,7 @@ test("成功与失败都只释放自己的锁", async () => {
       assert.equal(failed.ok, false)
     } finally {
       restoreFs()
+      fs.chmodSync(readOnly, 0o666)
     }
     assert.equal(existsSync(lockDir), false, "自己失败也要释放自己的锁")
 
@@ -779,6 +793,8 @@ test("预先存在的陌生事务容器不被清理", async () => {
     assert.deepEqual(result, { ok: true })
     assert.equal(readFileSync(join(stranger, "backup", "tui.tsx"), "utf8"), "only-backup")
 
+    const readOnly = join(pluginDir, "tui.tsx")
+    fs.chmodSync(readOnly, 0o444)
     try {
       injectFs("renameSync", () => {
         throw Object.assign(new Error("EPERM: simulated 目录被占用"), { code: "EPERM" })
@@ -788,11 +804,12 @@ test("预先存在的陌生事务容器不被清理", async () => {
         pluginDir,
         workDir: mkdtempSync(join(tmpdir(), "otu-work-")),
         fetch: releaseServer(validArchive()).fetchImpl,
-        exec: fakeExtract("new"),
+        exec: fakeExtract("newer"),
       })
       assert.equal(failed.ok, false)
     } finally {
       restoreFs()
+      fs.chmodSync(readOnly, 0o666)
     }
     assert.equal(readFileSync(join(stranger, "backup", "tui.tsx"), "utf8"), "only-backup")
   } finally {

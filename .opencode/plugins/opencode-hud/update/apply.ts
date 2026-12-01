@@ -5,10 +5,11 @@
 // 顺序不可调整：先取 checksum、再下载、边下边算 hash、解压前扫描、解压后复核，最后才碰 DEST。
 // 任何一步失败都直接返回，旧版保持原样。
 import { execFile } from "child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "fs"
+import { createHash } from "crypto"
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from "fs"
 import { tmpdir } from "os"
 import { dirname, join } from "path"
-import { withDirLock } from "../shared/lock.ts"
+import { withDirLock, withDirLockSync } from "../shared/lock.ts"
 import { globalPluginDir } from "../shared/paths.ts"
 import { downloadFile, fetchText } from "./download.ts"
 import {
@@ -52,7 +53,7 @@ export type UpdateExec = (
   opts?: { cwd?: string },
 ) => Promise<UpdateRunResult>
 
-export type UpdateResult = { ok: true } | { ok: false; message: string }
+export type UpdateResult = { ok: true; staged?: StagedUpdate } | { ok: false; message: string }
 
 // 默认执行器：node:child_process 异步执行（不阻塞 TUI 线程）
 export const execProcess: UpdateExec = (file, args, timeoutMs, opts) =>
@@ -82,36 +83,101 @@ function isLockedError(error: unknown): boolean {
   return typeof code === "string" && LOCKED_ERRNOS.has(code)
 }
 
-// Windows 降级替换：宿主热重载为本插件每个源文件的父目录开 fs.watch，且覆盖
-// view/hooks、quota/providers 这类后代目录——这些句柄让旧目录、乃至它的顶层条目
-// 都无法重命名（EPERM），但复制与删除不受影响。所以先整树复制到备份容器（旧版
-// 此时未被触碰），再删除旧目录、把 staging 提升到正式位置；任何一步失败都用备份恢复。
+// Windows 运行期替换：宿主（Desktop 服务 / TUI）为本插件每个源文件的父目录开 fs.watch，
+// 这些句柄让插件目录既不能改名（rename → EPERM），也不能整树删除——子目录被删到
+// delete-pending 后 rmdir 报 ENOTEMPTY，再想回滚读该子目录只会得到 EPERM/EIO。
+// 文件级覆盖、新建与删除不碰目录本身，是运行期唯一可靠的替换原语，失败时用同一套
+// 原语把备份覆盖回去（不再先删除目标，因此回滚可重复执行）。
+function treeDigests(root: string): Map<string, string> {
+  const digests = new Map<string, string>()
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full, relative)
+      else if (entry.isFile()) digests.set(relative, createHash("sha256").update(readFileSync(full)).digest("hex"))
+    }
+  }
+  walk(root, "")
+  return digests
+}
+
+// 入口文件最后写：宿主按内容变化热重载，先换实现文件、最后换入口，重载只会发生在
+// 新树已经写完之后，不会让中间态被加载成正在运行的版本。
+const ENTRY_FILES = new Set(["gui-experimental.js", "index.ts", "tui.tsx"])
+
+function overlayTree(source: string, target: string, expected: Map<string, string>): void {
+  mkdirSync(target, { recursive: true })
+  // 已一致的文件不重写：既省掉一次覆盖，也让回滚不会去碰只读/被占用的旧文件
+  const current = treeDigests(target)
+  const ordered = [...expected.keys()].sort(
+    (a, b) => Number(ENTRY_FILES.has(a)) - Number(ENTRY_FILES.has(b)),
+  )
+  for (const relative of ordered) {
+    if (current.get(relative) === expected.get(relative)) continue
+    const segments = relative.split("/")
+    const destination = join(target, ...segments)
+    mkdirSync(dirname(destination), { recursive: true })
+    copyFileSync(join(source, ...segments), destination)
+  }
+  // 旧版独有文件必须消失，但目录保留：删除目录正是上面失败的来源
+  for (const relative of current.keys()) {
+    if (!expected.has(relative)) unlinkSync(join(target, ...relative.split("/")))
+  }
+}
+
+function sameTree(root: string, expected: Map<string, string>): boolean {
+  const actual = treeDigests(root)
+  if (actual.size !== expected.size) return false
+  for (const [relative, digest] of expected) if (actual.get(relative) !== digest) return false
+  return true
+}
+
 // 返回 undefined 表示替换成功；否则给出错误与「旧版是否已经恢复」。
-function replaceByCopy(
+function installByOverlay(
+  srcDir: string,
   pluginDir: string,
-  stage: string,
   backup: string,
 ): { error: unknown; oldRestored: boolean } | undefined {
+  let expected: Map<string, string>
   try {
-    cpSync(pluginDir, backup, { recursive: true })
+    expected = treeDigests(srcDir)
   } catch (error) {
-    // 备份没做成：旧版一个字节都没动，容器里的半份备份随容器丢弃
     return { error, oldRestored: true }
   }
 
-  const restore = (): string | undefined => {
+  const hadOld = existsSync(pluginDir)
+  if (hadOld) {
     try {
-      rmSync(pluginDir, { recursive: true, force: true })
-      cpSync(backup, pluginDir, { recursive: true })
-      return undefined
+      cpSync(pluginDir, backup, { recursive: true })
+    } catch (error) {
+      // 备份没做成：旧版一个字节都没动，容器里的半份备份随容器丢弃
+      return { error, oldRestored: true }
+    }
+  }
+
+  const restore = (): string | undefined => {
+    if (!hadOld) {
+      try {
+        rmSync(pluginDir, { recursive: true, force: true })
+        return undefined
+      } catch (error) {
+        return errorMessage(error)
+      }
+    }
+    try {
+      const old = treeDigests(backup)
+      overlayTree(backup, pluginDir, old)
+      return sameTree(pluginDir, old) ? undefined : "回滚后文件与备份不一致"
     } catch (error) {
       return errorMessage(error)
     }
   }
 
   try {
-    rmSync(pluginDir, { recursive: true, force: true })
-    renameSync(stage, pluginDir)
+    overlayTree(srcDir, pluginDir, expected)
+    if (!existsSync(join(pluginDir, "tui.tsx"))) throw new Error("替换后缺少 tui.tsx")
+    if (!sameTree(pluginDir, expected)) throw new Error("替换后校验失败：目标文件与暂存副本不一致")
   } catch (error) {
     const failure = restore()
     if (!failure) return { error, oldRestored: true }
@@ -156,7 +222,7 @@ export function installAtomically(srcDir: string, pluginDir: string): void {
         discardContainer()
         throw error
       }
-      const outcome = replaceByCopy(pluginDir, stage, backup)
+      const outcome = installByOverlay(stage, pluginDir, backup)
       if (!outcome) {
         discardContainer()
         return
@@ -192,6 +258,61 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+// 暂存：只在插件父目录里准备新版本，不碰正在运行的安装目录。
+export type StagedUpdate = {
+  container: string // 事务容器（退出前应用时在这里留备份）
+  stage: string // 完整的新版本副本
+  pluginDir: string
+}
+
+export function stageUpdate(srcDir: string, pluginDir: string): StagedUpdate {
+  const parent = dirname(pluginDir)
+  mkdirSync(parent, { recursive: true })
+  const container = mkdtempSync(join(parent, INSTALL_CONTAINER_PREFIX))
+  const stage = join(container, "stage")
+  try {
+    cpSync(srcDir, stage, { recursive: true })
+    if (!existsSync(join(stage, "tui.tsx"))) throw new Error("staging 失败：缺少 tui.tsx")
+  } catch (error) {
+    try {
+      rmSync(container, { recursive: true, force: true })
+    } catch {
+      // 容器里没有 tui.tsx，残留不会被宿主当成插件
+    }
+    throw error
+  }
+  return { container, stage, pluginDir }
+}
+
+// 退出前应用暂存版本：此时 HUD 已停止渲染，替换不会打断正在运行的界面、也不会
+// 被宿主热重载打断；仍走文件级覆盖，因为后台服务进程可能继续持有插件目录句柄。
+// 同步执行：退出流程随时可能推进，异步步骤会被 app.quit() 截断在半途。
+export function applyStagedUpdate(staged: StagedUpdate): UpdateResult {
+  try {
+    withDirLockSync({ pluginsDir: dirname(staged.pluginDir), tool: "update" }, () => {
+      const outcome = installByOverlay(staged.stage, staged.pluginDir, join(staged.container, "backup"))
+      if (!outcome) return
+      if (outcome.oldRestored) {
+        // 旧版已完整恢复：容器里只剩可丢弃的备份
+        try {
+          rmSync(staged.container, { recursive: true, force: true })
+        } catch {
+          // 残留容器不含 tui.tsx，不会被宿主当成插件
+        }
+      }
+      throw outcome.error
+    })
+    try {
+      rmSync(staged.container, { recursive: true, force: true })
+    } catch {
+      // 清理失败不改变已确定的安装结果
+    }
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  }
+}
+
 export type ApplyUpdateDeps = {
   version: string // 裸 X.Y.Z（UpdateInfo.latestVersion）
   pluginDir?: string // 默认全局插件目录；测试注入
@@ -200,6 +321,8 @@ export type ApplyUpdateDeps = {
   exec?: UpdateExec
   timeoutMs?: number // 下载与解压超时；默认 120s
   lockWaitMs?: number // 目录锁等待；测试注入更短的超时
+  // install：立即替换（TUI）；stage：只准备新版本，由调用方在合适时机应用（Desktop 退出前）
+  mode?: "install" | "stage"
 }
 
 // 执行更新：校验 checksum → 有界下载 → 扫描归档 → 解压 → 复核 → 事务式替换；
@@ -252,19 +375,17 @@ export async function applyUpdate(deps: ApplyUpdateDeps): Promise<UpdateResult> 
     const tree = verifyExtractedTree(extractDir)
     if (!tree.ok) return { ok: false, message: tree.message }
 
-    // 下载/校验/解压都在锁外；只有重命名事务需要互斥
-    await withDirLock(
+    // 下载/校验/解压都在锁外；只有落位事务需要互斥
+    const staged = await withDirLock(
       {
         pluginsDir: dirname(pluginDir),
         tool: "update",
         waitMs: deps.lockWaitMs,
         onWarn: (message) => console.warn(`[opencode-hud] ${message}`),
       },
-      () => {
-        installAtomically(extractDir, pluginDir)
-      },
+      () => (deps.mode === "stage" ? stageUpdate(extractDir, pluginDir) : installAtomically(extractDir, pluginDir)),
     )
-    return { ok: true }
+    return deps.mode === "stage" ? { ok: true, staged: staged as StagedUpdate } : { ok: true }
   } catch (error) {
     return { ok: false, message: errorMessage(error) }
   } finally {

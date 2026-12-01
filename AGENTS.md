@@ -100,8 +100,9 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - 发布顺序：先发 Release、后回推 `CHANGELOG.md`。回推 job 只允许提交 `CHANGELOG.md`（提交后额外断言 `git diff --name-only origin/main HEAD` 只有它），且每轮 `git fetch origin main` 后都比对 `git show "$TAG:CHANGELOG.md"` 与 `origin/main` 的同名字节，不一致即失败而不是覆盖；连续 3 次失败会明确报「Release 已发布，请手工合并」。**不要手改 `CHANGELOG.md`**（发版时会被全量覆盖）。
 - **Release 已发布后若只有 changelog job 失败，用 Re-run failed jobs 只重跑它**；整条 workflow 重跑会再次进入 release job，因公开态按设计失败。安装/更新/卸载共用目录锁、资产校验与旧名目录的手工清理，见「插件加载与安装」。
 - 更新检查走 `github.com/<repo>/releases/latest` 的 302 `Location`，**不要改 `api.github.com`**（未认证限流 60 次/小时，部分网络直接 403）。节流：成功 TTL 24h / 失败冷却 1h / 超时 8s；缓存写到 `pluginDataDir()/update-check.json`。
-- 一键更新是插件自包含：取 `.sha256` → 有界下载 → 解压前扫描归档头（与安装脚本同一套规则）→ 目录锁内原子替换 `globalPluginDir()`；任何校验失败都不触碰现有安装，也不回退源码归档/`git clone`/`main`。**不要改回“下载并执行安装脚本”**：`irm ... | iex` 会被 Windows Defender 判为 `Trojan:Win32/Commando.A!ml`。`child_process` 只用于本地 `tar`（120s 超时、`windowsHide`）。
-- **Windows 上不能只靠重命名插件目录完成替换**：宿主热重载会为本插件每个源文件的父目录（含 `view/hooks`、`quota/providers` 这类后代目录）开 `fs.watch`，句柄覆盖整棵子树时旧目录和它的顶层条目都无法重命名，只会返回 `EPERM`；复制与删除不受影响。`installAtomically` 先试整体重命名，只有 `EPERM`/`EBUSY`/`EACCES` 才降级为「整树复制到备份容器 → 删除旧目录 → staging 落位」，任何一步失败都用备份恢复；其他 errno 直接失败。`tests/update-apply.test.ts` 必须保留真实 `fs.watch`（含嵌套目录）的回归用例——没有句柄时 rename 在 CI 上永远成功，会把这条路径测成绿的。
+- 一键更新是插件自包含：取 `.sha256` → 有界下载 → 解压前扫描归档头（与安装脚本同一套规则）→ 目录锁内落位 `globalPluginDir()`；任何校验失败都不触碰现有安装，也不回退源码归档/`git clone`/`main`。**不要改回“下载并执行安装脚本”**：`irm ... | iex` 会被 Windows Defender 判为 `Trojan:Win32/Commando.A!ml`。`child_process` 只用于本地 `tar`（120s 超时、`windowsHide`）。
+- **Windows 上禁止用「目录改名 / 整树删除」替换插件目录**：宿主（Desktop 后台服务进程）对本插件每个源文件的父目录开 `fs.watch`，句柄覆盖子树时改名返回 `EPERM`，删除会让被监听的子目录进入 delete-pending，随后 `rmdir` 报 `ENOTEMPTY`、回滚再写只会 `EPERM`/`EIO`，旧安装被删成半截（详见 `docs/superpowers/specs/2026-12-01-desktop-update-exit-apply-design.md`）。`installAtomically` 先试整体改名（TUI 的正常路径），被句柄挡住时**降级为文件级覆盖** `installByOverlay`（不碰目录本身：覆盖/新建/删除文件，入口文件最后写，先整树复制备份，落位后按 sha256 复核，失败用同一套覆盖把备份还原）。`tests/update-apply.test.ts` 必须保留真实 `fs.watch`（含嵌套目录）的回归用例——没有句柄时 rename 在 CI 上永远成功，会把这条路径测成绿的。
+- **Desktop 在退出阶段落位**：运行期只「下载 → 校验 → 解压 → 复核 → 暂存」到 `plugins/.opencode-hud-install-XXXX/stage`，不碰安装目录（替换会热重载插件 main 实例、打断正在返回的安装 IPC）；待办写 `pluginDataDir()/pending-update.json`（跨 main 实例重载），`app.on("before-quit")` 里**同步**执行 `applyStagedUpdate`（同步目录锁 `withDirLockSync`，拿不到就失败、不等待），失败写 `update-apply.json` 并保留旧版、下次启动继续提示。运行期只暂存时**不清更新提示**（`installUpdate` 仅在真正落位后 `markUpdated`）。
 
 # 文档地图
 
@@ -121,6 +122,7 @@ npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=nod
 - `docs/superpowers/specs/2026-11-15-quota-refresh-countdown.md` — 组头「下次刷新倒计时」与秒级 UI 心跳：状态优先级、`nextCheckAt` 排程约束、格式化边界与测试清单。
 - `docs/superpowers/specs/2026-11-16-audit-decisions-design.md` — 2026-11-16 审计决策的落地设计：三个子系统边界、控制器裁定（凭据身份/供应链/锁/发版/旧名结束）、条件阻塞与残余风险。
 - `docs/superpowers/specs/2026-12-01-update-banner-top-design.md` — 更新提示移到 HUD 内容顶部的方案取舍（置顶/常驻/并入标题）与验收；不写更新检查节流与安装流程。
+- `docs/superpowers/specs/2026-12-01-desktop-update-exit-apply-design.md` — Desktop 自更新在 Windows 的失败根因（宿主 `fs.watch` 句柄 → rename EPERM / rm ENOTEMPTY / 回滚 EPERM·EIO）与「退出阶段文件级覆盖落位」设计、验证证据；不写下载校验与归档扫描细节。
 - `docs/superpowers/plans/2026-11-16-credential-rules.md` — 执行计划：宿主账号优先的凭据解析（Task 2）与额度状态机身份语义/宿主接线（Task 3）。
 - `docs/superpowers/plans/2026-11-16-verified-delivery.md` — 执行计划：受控 Release 资产与更新器、跨语言锁与脚本消费者/旧名结束、稳定资产构建、CI 与发版日志（Task 4–7）。
 - `docs/superpowers/plans/2026-11-16-validation-docs.md` — 执行计划：子代理计数互斥（Task 1）与文档收口/全分支验证（Task 8）。

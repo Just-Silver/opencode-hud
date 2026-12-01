@@ -3,7 +3,8 @@ import { checkForUpdate, markUpdated, type UpdateCheckDeps } from "./index.ts"
 
 export async function installUpdate(deps: ApplyUpdateDeps, check?: UpdateCheckDeps) {
   const result = await applyUpdate(deps)
-  if (result.ok) markUpdated(check?.now?.(), check?.cachePath)
+  // 只暂存（Desktop）时新版本还没生效：更新提示要留到退出应用成功后才消。
+  if (result.ok && !result.staged) markUpdated(check?.now?.(), check?.cachePath)
   return result
 }
 
