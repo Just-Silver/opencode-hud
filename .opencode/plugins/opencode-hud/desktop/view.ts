@@ -58,7 +58,6 @@ function metric(label: string, value: () => string, extra?: () => string): HTMLE
 
 function contextCard(stats: SessionStats): HTMLElement {
   const pct = stats.ctxPct
-  const tone = () => usageTone(pct(), "accent")
   const count = (value: number | undefined) =>
     value === undefined || !Number.isFinite(value) ? "—" : fmtTokens(value)
   const limit = () => {
@@ -73,23 +72,11 @@ function contextCard(stats: SessionStats): HTMLElement {
 
   const { root, body } = card(SECTION_CONTEXT_TITLE, "context")
   const meter = div("oc-hud-context")
-  bindAttr(meter, "data-tone", tone)
+  bindAttr(meter, "data-tone", () => usageTone(pct(), "accent"))
   const hero = div("oc-hud-context__hero")
   const main = div("oc-hud-context__headline")
   const value = span("oc-hud-context__pct")
   bindText(value, () => fmtPct(pct()) || "—")
-  const state = span("oc-hud-context__state")
-  const stateText = createMemo(() => {
-    const used = pct()
-    if (used !== undefined && used > 100) return "超过上限"
-    if (used === 100) return "达到上限"
-    if (tone() === "error") return "接近上限"
-    if (tone() === "warning") return "占用偏高"
-    if (tone() === "accent") return ""
-    return "占用比例未知"
-  })
-  bindText(state, stateText)
-  bindHidden(state, () => !stateText())
   append(main, span("oc-hud-context__label", "上下文使用率"), value)
   const remainingValue = span("oc-hud-context__remaining")
   bindText(remainingValue, () => count(remaining()))
@@ -97,9 +84,7 @@ function contextCard(stats: SessionStats): HTMLElement {
   append(available, span("oc-hud-context__label", "剩余空间"), remainingValue)
   append(hero, main, available)
   const capacity = div("oc-hud-context__capacity")
-  const used = span()
-  bindText(used, () => `已用 ${count(stats.ctxUsage())} / 容量 ${count(limit())}`)
-  append(capacity, used, state)
+  bindText(capacity, () => `已用 ${count(stats.ctxUsage())} / 容量 ${count(limit())}`)
   append(meter, hero, progress(pct, () => "var(--oc-tone)", "oc-hud-bar oc-hud-bar--context", () => "上下文使用率"), capacity)
 
   const metrics = div("oc-hud-metrics")

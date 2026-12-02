@@ -171,15 +171,15 @@ const data = (() => {
   return () => hudData as unknown as HudData
 })()
 
-const [ctxPct, setContextPct] = createSignal(31.9)
+const contextPct = 31.9
 const contextCapacity = 628_000
 const hasContext = () => session() === "root-context"
 const stats = {
   usage: () => hasContext() ? { input: 100, output: 20, reasoning: 0, read: 0, write: 0, total: 120 } : undefined,
   cacheRate: () => undefined,
-  ctxUsage: () => hasContext() ? Math.round(contextCapacity * ctxPct() / 100) : undefined,
+  ctxUsage: () => hasContext() ? Math.round(contextCapacity * contextPct / 100) : undefined,
   limit: () => hasContext() ? contextCapacity : undefined,
-  ctxPct: () => hasContext() ? ctxPct() : undefined,
+  ctxPct: () => hasContext() ? contextPct : undefined,
   providerID: () => undefined,
 }
 
@@ -235,7 +235,6 @@ window.addEventListener("unhandledrejection", (event) => errors.push(String(even
 
 const hudTest = {
   ready: true,
-  setContextPct,
   setUpdate(version: string | undefined) {
     setUpdateVersion(version)
   },

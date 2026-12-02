@@ -97,7 +97,7 @@ export const hudStyles = `
 .oc-hud [data-tone="cache"] { --oc-tone: var(--oc-cache); }
 
 .oc-hud-context { display: grid; gap: 9px; min-width: 0; }
-.oc-hud-context__hero, .oc-hud-context__capacity {
+.oc-hud-context__hero {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -130,7 +130,7 @@ export const hudStyles = `
   line-height: 1;
   overflow-wrap: anywhere;
 }
-.oc-hud-context__state, .oc-hud-quota__trail {
+.oc-hud-quota__trail {
   border-radius: 999px;
   padding: 2px 7px;
   color: var(--oc-tone);

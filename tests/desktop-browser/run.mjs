@@ -205,20 +205,6 @@ async function testEmptySession(page) {
   assert.deepEqual(page.__errors, [], `页面异常：${page.__errors.join(" | ")}`)
 }
 
-async function testContextOnlyLabelsWarnings(page) {
-  const context = page.locator(".oc-hud-context")
-  const progress = context.getByRole("progressbar", { name: "上下文使用率" })
-  await progress.waitFor({ state: "visible" })
-  assert.equal(await progress.getAttribute("aria-valuetext"), "31.9%")
-  assert.match(await context.innerText(), /剩余空间/)
-  assert.doesNotMatch(await context.innerText(), /容量充足/)
-
-  await page.evaluate(() => window.hudTest.setContextPct(90))
-  assert.match(await context.innerText(), /接近上限/)
-  await page.evaluate(() => window.hudTest.setContextPct(31.9))
-  assert.doesNotMatch(await context.innerText(), /容量充足|接近上限/)
-}
-
 async function testUpdateBannerFirst(page) {
   await page.evaluate(() => window.hudTest.setUpdate("9.9.9"))
   const banner = page.locator(".oc-hud-update")
@@ -272,7 +258,6 @@ try {
     ["切会话后不发起旧队列", "root-long", testSessionSwitchDropsQueue],
     ["新运行任务不被历史队列拖住", "root-long", testRunningNotBlocked],
     ["无子代理会话不发请求", "root-empty", testEmptySession],
-    ["上下文常态不显示容量标签，接近上限仍提示", "root-context", testContextOnlyLabelsWarnings],
     ["更新提示排在 HUD 内容最前", "root-context", testUpdateBannerFirst],
   ]
   for (const [name, sessionID, fn] of cases) {
