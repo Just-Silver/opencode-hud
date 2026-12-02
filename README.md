@@ -1,3 +1,5 @@
+<!-- 职责：面向用户的安装、更新、卸载说明；不写：开发约束、技术设计、发版流程与内部校验实现（见 docs/README.md）。 -->
+
 # opencode-hud
 
 OpenCode TUI 与 Desktop 的 HUD：上下文占用与 token 构成、已登录订阅的额度、子代理运行监控，以及首字延迟（TTFT）和生成速度。

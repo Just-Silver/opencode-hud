@@ -1,4 +1,4 @@
-<!-- 职责：沉淀外部同类项目 slkiser/opencode-quota 中值得吸收/明确不吸收的设计、与本仓库的差距和落地顺序；不写：本仓库自身架构、安装与发版（见 AGENTS.md 与 README）。 -->
+<!-- 职责：沉淀外部同类项目 slkiser/opencode-quota 中值得吸收/明确不吸收的设计、与本仓库的差距和落地顺序；不写：本仓库自身架构、安装与发版（见 docs/quota.md、docs/delivery.md 与 README）。 -->
 
 # 参考项目：opencode-quota（可借鉴项）
 
@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | 额度行语义 + 配速（even-use） | 行带 `window`/`resetsAt`/`percentRemaining`，算「按当前速度能否用到重置」并画 `┃` | ★★★ 用户可感知，纯函数可测 | 先决定契约形态，再做 |
 | HTTP 健壮性与错误词汇 | 统一 `requestJson`：超时/大小上限/Retry-After/脱敏/错误码 | ★★★ 修我们已知的 inFlight 卡死 | 已采纳（2026-11-05） |
-| 凭据读取 | server 侧 `ctx.integration`；只有 CLI 直读 DB，且 SQL 带 `active`/`time_updated` 排序 | ★★★ 我们仍直读 DB（SQL 已对齐） | SQL 已修（2026-11-05；2026-11-16 决策后已改为 `time_created`，见 `AGENTS.md` 额度段）；server 化另议 |
+| 凭据读取 | server 侧 `ctx.integration`；只有 CLI 直读 DB，且 SQL 带 `active`/`time_updated` 排序 | ★★★ 我们仍直读 DB（SQL 已对齐） | SQL 已修（2026-11-05；2026-11-16 决策后已改为 `time_created`，见 [docs/quota.md](quota.md)）；server 化另议 |
 | 刷新/缓存策略 | 按身份分桶、失败退避、遵守 Retry-After、操作代际 | ★★☆ 避免旧账号数据/无效轮询 | 已采纳（2026-11-05） |
 | server + RPC 分层 | 四端共用 `core` + 一份 RPC 契约 | ★★☆ 我们已实测目录插件可行 | 单独写 spec |
 | 设置系统 | `settings.jsonc` 注释保留、schema 驱动、草稿预览、跨实例热更新 | ★☆☆ 我们零设置 | 只取持久化思路 |
@@ -56,10 +56,10 @@ QuotaRow = {
 - 重置通知（比较两次检查的 `resetsAt` 与百分比回升）；
 - 一个供应商多账号/多行（对方一行一个登录，重名自动编号 `Pro`、`Pro 2`）。
 
-**与当前约束的冲突**：`AGENTS.md` 明确「契约只放渲染原语，不要加 `resetsAt` 之类语义字段」。要享受配速，必须先选形态：
+**与当前约束的冲突**：[docs/quota.md](quota.md) 明确「契约只放渲染原语，不要加 `resetsAt` 之类语义字段」。要享受配速，必须先选形态：
 
 - **方案 A（推荐，不破规则）**：`QuotaItem` 增可选 `mark?: number`（0–100，UI 只负责把 `┃` 画在对应位置），由 provider 在 `fetch` 时用共享的 `shared/pace.ts` 算好。标记最多滞后一个网络刷新周期（5min），对 5h/周窗口可接受。
-- **方案 B（需改规则）**：行上加 `window` + `resetsAt`，UI 实时算。表达力更强，但要同时改 `AGENTS.md` 与渲染契约，应走 spec，不要顺手改。
+- **方案 B（需改规则）**：行上加 `window` + `resetsAt`，UI 实时算。表达力更强，但要同时改 [docs/quota.md](quota.md) 与渲染契约，应走 spec，不要顺手改。
 
 配速口径（可直接移植，纯函数、离线单测）：
 
@@ -98,11 +98,11 @@ WHERE integration_id IS NOT NULL
 ORDER BY active DESC, time_updated DESC, id DESC
 ```
 
-> 过期标注（2026-11-16）：本仓库 `quota/key.ts` 已改为 `ORDER BY active DESC, time_created DESC, id DESC`（见 `AGENTS.md` 额度段）；上面的 SQL 是对方项目原文，保留原样。
+> 过期标注（2026-11-16）：本仓库 `quota/key.ts` 已改为 `ORDER BY active DESC, time_created DESC, id DESC`（见 [docs/quota.md](quota.md)）；上面的 SQL 是对方项目原文，保留原样。
 
 解析 `type`：`key`/`api` → `key`，`oauth` → `access`；外部托管（`external`）不读。
 
-对照我们 `quota/key.ts`（2026-11-05 已修）：SQL 改为 `ORDER BY active DESC, time_updated DESC, id DESC`，只认排序后的首条；该条不可用（`external`/缺字段/JSON 坏）时不回退旧记录。`keyCache` 加 60s TTL，切号后一个心跳内就能被 store 发现。已补纯函数回归测试 `pickStoredCredentialToken`（已更名/历史：现为 `decodeCredentialRow`，且不再暴露任何排序面）。（2026-11-16 决策后已改为 `time_created`，见 `AGENTS.md` 额度段。）
+对照我们 `quota/key.ts`（2026-11-05 已修）：SQL 改为 `ORDER BY active DESC, time_updated DESC, id DESC`，只认排序后的首条；该条不可用（`external`/缺字段/JSON 坏）时不回退旧记录。`keyCache` 加 60s TTL，切号后一个心跳内就能被 store 发现。已补纯函数回归测试 `pickStoredCredentialToken`（已更名/历史：现为 `decodeCredentialRow`，且不再暴露任何排序面）。（2026-11-16 决策后已改为 `time_created`，见 [docs/quota.md](quota.md)。）
 
 中期若要彻底摆脱 DB schema：补 server 入口后用 `ctx.integration`，顺带获得 OAuth 刷新与凭据变更通知。这属于第 6 节的架构动作，不要零散改。
 
@@ -189,7 +189,7 @@ ORDER BY active DESC, time_updated DESC, id DESC
 
 ## 11. 建议落地顺序
 
-1. ✅ **`quota/key.ts` SQL**（2026-11-05）：`ORDER BY active DESC, time_updated DESC, id DESC`，只认首条、不回退旧记录；已补回归测试。（2026-11-16 决策后已改为 `time_created`，见 `AGENTS.md` 额度段。）
+1. ✅ **`quota/key.ts` SQL**（2026-11-05）：`ORDER BY active DESC, time_updated DESC, id DESC`，只认首条、不回退旧记录；已补回归测试。（2026-11-16 决策后已改为 `time_created`，见 [docs/quota.md](quota.md)。）
 2. ✅ **HTTP 超时与错误词汇**（2026-11-05）：新增 `shared/http.ts`（5s 超时/中止、8MB 上限、`Retry-After`、错误码、脱敏）；provider 全部接入；修掉 inFlight 永久卡死。
 3. ✅ **缓存身份与退避**（2026-11-05）：key 指纹分桶、切号即作废旧数据、5→15min 退避、遵守 `Retry-After`、60s 心跳 + 5min 网络间隔。
 4. **配速标记**：先定契约形态（推荐方案 A：`mark?: number`），移植 `pace.ts` 纯函数与单测。

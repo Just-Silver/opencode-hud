@@ -5,7 +5,7 @@
 - 日期：2026-11-11
 - 状态：**已实现**（2026-11-11）
 - 后续：HUD 5.0 在同一数据上补了新鲜度/失败注记（`QuotaStore.status` + `quotaStatusTrail`），见 `docs/superpowers/specs/2026-11-11-heavy-dashboard-design.md`；本文的发现、排序、折叠规则保持不变。
-- 后续变更（2026-11-16 注记）：本文 §3.6「`hasContent()` 维持现状：额度仍嵌在会话用量块内」与 §8「不做 stale 标记」已被 HUD 5.0 取代——额度独立门控、`updatedAt/stale` 与 `旧 12m` 前缀；以 AGENTS 与 heavy-dashboard 设计为准。正文保留当时决策。
+- 后续变更（2026-11-16 注记）：本文 §3.6「`hasContent()` 维持现状：额度仍嵌在会话用量块内」与 §8「不做 stale 标记」已被 HUD 5.0 取代——额度独立门控、`updatedAt/stale` 与 `旧 12m` 前缀；以 [docs/quota.md](../../quota.md) 与 heavy-dashboard 设计为准。正文保留当时决策。
 - 落点：`sidebar.content` → `QuotaSection`
 - 前提：opencode2 v2；不改宿主；沿用 42 列侧栏、5min 刷新、零配置
 
@@ -34,8 +34,8 @@
 | 凭据可按任意 pid 解析（keyCache 60s） | `quota/key.ts` 的 `resolveProviderKey` |
 | `QuotaStore` 按 pid 分桶、按凭据指纹失效、各自 5min 间隔与 5→10→15min 退避、并发去重 | `model/quota.ts` |
 | 子代理模型供应商可直接读 `SessionInfo.model.providerID`，不需要读子会话消息 | `model/types.ts` 的 `SubagentInfo`；`view/Sidebar.tsx` 的 `subagentIds` |
-| 侧栏宽 42，内容区约 34–38 列；子代理区块按 34 列常量布局 | `AGENTS.md` UI 硬约束 |
-| 组件函数体只执行一次，取值必须放 JSX 或惰性 getter | `AGENTS.md` Solid 硬约束 |
+| 侧栏宽 42，内容区约 34–38 列；子代理区块按 34 列常量布局 | [docs/ui-guidelines.md](../../ui-guidelines.md) |
+| 组件函数体只执行一次，取值必须放 JSX 或惰性 getter | [docs/ui-guidelines.md](../../ui-guidelines.md) |
 
 结论：多供应商数据侧已基本就绪，缺的是「列出候选 + 有凭据才算有时」的发现，以及多行展示。
 

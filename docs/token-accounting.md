@@ -1,4 +1,4 @@
-<!-- 职责：说明侧边栏「上下文」卡片各数字的口径、数据来源（含分页陷阱），以及与宿主 DB 的核对方法；不写 UI 布局规范（见 AGENTS.md「Solid / UI 硬约束」与 docs/superpowers/specs/2026-11-11-heavy-dashboard-design.md）、不写额度查询（见 quota/）。 -->
+<!-- 职责：说明侧边栏「上下文」卡片各数字的口径、数据来源（含分页陷阱），以及与宿主 DB 的核对方法；不写 UI 布局规范（见 docs/ui-guidelines.md 与 docs/superpowers/specs/2026-11-11-heavy-dashboard-design.md）、不写额度查询（见 docs/quota.md）。 -->
 
 # 会话 token 口径与核对方法
 

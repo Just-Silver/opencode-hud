@@ -1,6 +1,6 @@
-# 参考项目：opencode-cache-and-tps（可借鉴项）
+<!-- 职责：沉淀外部同类 TUI 插件 opencode-cache-and-tps 中值得吸收的设计与差距清单；不写：本项目自身架构与安装方式（见 docs/README.md、docs/config-install.md）。 -->
 
-<!-- 职责：沉淀外部同类 TUI 插件 opencode-cache-and-tps 中值得我们吸收的设计与差距清单；不写：本项目自身架构/安装方式（见 AGENTS.md、docs/config-install.md） -->
+# 参考项目：opencode-cache-and-tps（可借鉴项）
 
 - 仓库：<https://github.com/doorlockdoor/opencode-cache-and-tps>（MIT，TypeScript）
 - 来源：fork 自 `Hotakus/opencode-visual-cache`，上游加 TTFT / TPS / 延迟

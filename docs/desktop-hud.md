@@ -46,7 +46,7 @@ bash scripts/build-desktop.sh .opencode/plugins/opencode-hud .opencode/plugins/o
 
 该开发配置不能与同 ID 的全局脚本安装同时启用。OpenCode Desktop 2.4.3 实测：全局 `plugins/opencode-hud/` 与配置中的源码目录同时存在时，前者为 `active`，后者为 `Duplicate plugin ID: opencode-hud`；重新构建源码不会替换正在使用的旧 bundle。要切换到源码，先把全局旧副本备份到插件发现目录以外（不要只在 `plugins/` 内改名），保留 `opencode.json` 的源码路径。用本机服务的 `GET /api/plugin` 核对只有源码路径显示为 `active`，必要时再重新打开桌面。
 
-桌面浏览器回归从 `tests/desktop-browser/` 运行：`npm ci` → `npm exec -- playwright install chromium` → `npm test`。CI 在 Ubuntu 加 `--with-deps` 安装 Chromium 依赖。测试使用真实 HUD 视图、注入宿主数据，不启动 OpenCode、不安装插件，也不替代宿主加载冒烟。正式发布的归档安装门禁见 [AGENTS.md](../AGENTS.md#更新与发版)。
+桌面浏览器回归从 `tests/desktop-browser/` 运行：`npm ci` → `npm exec -- playwright install chromium` → `npm test`。CI 在 Ubuntu 加 `--with-deps` 安装 Chromium 依赖。测试使用真实 HUD 视图、注入宿主数据，不启动 OpenCode、不安装插件，也不替代宿主加载冒烟。正式发布的归档安装门禁见 [交付链路](delivery.md#ci-门禁)。
 
 仅为验证服务器发现与 RPC 时，可用随 Desktop 分发的 CLI，在隔离的配置、数据和状态目录运行普通 `serve`，显式指定独立回环端口且不加 `--service`。不要启第二个正式 Desktop 来隔离测试：独立界面数据目录并不能阻止它探测真实共享服务。
 
