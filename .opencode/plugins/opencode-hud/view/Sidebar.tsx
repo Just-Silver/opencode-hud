@@ -29,10 +29,12 @@ export function Sidebar(props: { sessionID?: string; quotaBackend: QuotaBackend 
     subagentPids: agents.activeProviderIDs,
   }, props.quotaBackend)
   const update = useUpdate()
+  const hasUsage = () => stats.usage() !== undefined
+  const hasQuota = () => quota.rows().length > 0
 
   // 面板内容：会话用量 / 额度 / 子代理 / 更新提示；全无 → 整块不渲染（会话初始零占位）
   const hasContent = createMemo(
-    () => stats.usage() !== undefined || quota.rows().length > 0 || agents.rows().length > 0 || update.show(),
+    () => hasUsage() || hasQuota() || agents.rows().length > 0 || update.show(),
   )
 
   return (
@@ -43,6 +45,7 @@ export function Sidebar(props: { sessionID?: string; quotaBackend: QuotaBackend 
         <Show when={stats.usage()}>
           {(usage) => (
             <ContextSection
+              showVersion
               usage={usage()}
               ctxUsage={stats.ctxUsage()}
               ctxPct={stats.ctxPct()}
@@ -52,8 +55,9 @@ export function Sidebar(props: { sessionID?: string; quotaBackend: QuotaBackend 
           )}
         </Show>
         {/* 额度不依赖会话用量：新会话还没有 token 时，已登录订阅照样要能看 */}
-        <QuotaSection rows={quota.rows()} onToggle={quota.toggle} />
+        <QuotaSection rows={quota.rows()} onToggle={quota.toggle} showVersion={!hasUsage()} />
         <SubagentSection
+          showVersion={!hasUsage() && !hasQuota()}
           rows={agents.rows()}
           frame={agents.frame()}
           onToggle={agents.toggle}

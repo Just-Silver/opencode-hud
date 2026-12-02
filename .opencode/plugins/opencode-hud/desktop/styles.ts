@@ -86,6 +86,14 @@ export const hudStyles = `
   line-height: 1.4;
 }
 .oc-hud-card__title svg { color: var(--oc-accent); }
+.oc-hud-card__version {
+  margin-inline-start: auto;
+  color: var(--oc-secondary);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.oc-hud-card__version:empty { display: none; }
 .oc-hud-card__body { display: grid; gap: 12px; min-width: 0; }
 .oc-hud [data-tone="accent"] { --oc-tone: var(--oc-accent); }
 .oc-hud [data-tone="warning"] { --oc-tone: var(--oc-warning); }

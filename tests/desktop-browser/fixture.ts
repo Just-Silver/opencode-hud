@@ -5,7 +5,7 @@ import { render } from "solid-js/web"
 import { HudView, hudStyles } from "../../.opencode/plugins/opencode-hud/desktop/view.ts"
 import type { HudData } from "../../.opencode/plugins/opencode-hud/view/hooks/data.ts"
 import { useSubagents, createSubagentSyncBudget } from "../../.opencode/plugins/opencode-hud/view/hooks/useSubagents.ts"
-import type { PerfMessage, SubagentInfo } from "../../.opencode/plugins/opencode-hud/model/types.ts"
+import type { PerfMessage, QuotaRow, SubagentInfo } from "../../.opencode/plugins/opencode-hud/model/types.ts"
 
 const NOW = Date.now()
 const params = new URLSearchParams(location.search)
@@ -173,7 +173,8 @@ const data = (() => {
 
 const contextPct = 31.9
 const contextCapacity = 628_000
-const hasContext = () => session() === "root-context"
+const [contextVisible, setContextVisible] = createSignal(initialSession === "root-context")
+const hasContext = () => session() !== "root-empty" && contextVisible()
 const stats = {
   usage: () => hasContext() ? { input: 100, output: 20, reasoning: 0, read: 0, write: 0, total: 120 } : undefined,
   cacheRate: () => undefined,
@@ -183,8 +184,14 @@ const stats = {
   providerID: () => undefined,
 }
 
+const [quotaVisible, setQuotaVisible] = createSignal(false)
+const quotaRows: QuotaRow[] = [{
+  pid: "fixture", name: "测试订阅", current: false, open: false,
+  data: { items: [{ label: "每周", percent: 25 }] },
+  status: { phase: "ready", hasData: true, fetching: false, stale: false },
+}]
 const quota = {
-  rows: () => [],
+  rows: () => quotaVisible() ? quotaRows : [],
   toggle: (_pid: string) => {},
 }
 
@@ -235,6 +242,8 @@ window.addEventListener("unhandledrejection", (event) => errors.push(String(even
 
 const hudTest = {
   ready: true,
+  setContextVisible,
+  setQuotaVisible,
   setUpdate(version: string | undefined) {
     setUpdateVersion(version)
   },

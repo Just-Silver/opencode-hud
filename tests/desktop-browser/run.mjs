@@ -7,6 +7,7 @@ import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { build } from "esbuild"
 import { chromium } from "playwright"
+import { VERSION } from "../../.opencode/plugins/opencode-hud/update/version.ts"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const bundle = path.join(here, "dist", "bundle.js")
@@ -205,29 +206,50 @@ async function testEmptySession(page) {
   assert.deepEqual(page.__errors, [], `页面异常：${page.__errors.join(" | ")}`)
 }
 
-async function testUpdateBannerFirst(page) {
-  await page.evaluate(() => window.hudTest.setUpdate("9.9.9"))
-  const banner = page.locator(".oc-hud-update")
-  await banner.waitFor({ state: "visible" })
+async function testCurrentVersionInFirstCard(page) {
+  const version = page.getByText(`v${VERSION}`, { exact: true })
+  const titles = page.locator(".oc-hud-card").getByRole("heading", { level: 2 })
+  const sections = page.locator(".oc-hud__stack > :visible")
+  const textAt = async (i) => (await sections.nth(i).innerText()).replace(/\s+/g, " ").trim()
+  const assertFirstTitle = async (name) => {
+    assert.equal(await version.count(), 1, "当前版本只应出现一次")
+    const title = titles.first()
+    assert.equal(await title.getByText(`v${VERSION}`, { exact: true }).count(), 1, "版本应位于第一张可见卡片的标题")
+    assert.equal((await title.innerText()).replace(/\s+/g, " ").trim(), `${name} v${VERSION}`)
+    const [bounds, badge] = await Promise.all([title.boundingBox(), version.boundingBox()])
+    assert.ok(bounds && badge && badge.y >= bounds.y && badge.y + badge.height <= bounds.y + bounds.height)
+    assert.ok(Math.abs(bounds.x + bounds.width - badge.x - badge.width) < 1, "版本应贴标题行右侧")
+  }
+  assert.match(await textAt(0), /^上下文 /, "无更新时第一张卡片前不应有独立版本行")
+  await assertFirstTitle("上下文")
 
-  const order = await page.evaluate(() => {
-    const stack = document.querySelector(".oc-hud__stack")
-    const first = stack?.firstElementChild ?? null
-    const context = document.querySelector(".oc-hud-card")
-    const update = document.querySelector(".oc-hud-update")
-    return {
-      firstHasUpdate: !!first?.querySelector(".oc-hud-update"),
-      updateBeforeContext:
-        !!update && !!context && !!(update.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING),
-      text: update?.innerText ?? "",
-    }
+  const latest = `${Number(VERSION.split(".")[0]) + 1}.0.0`
+  await page.evaluate((version) => window.hudTest.setUpdate(version), latest)
+  assert.ok((await textAt(0)).includes(`v${latest} 可用`), "更新提示应排第一并显示可用版本")
+  assert.match(await textAt(1), /^上下文 /)
+  await assertFirstTitle("上下文")
+
+  const dismiss = page.getByRole("button", { name: "关闭更新提示" })
+  await dismiss.click()
+  await page.evaluate(() => {
+    window.hudTest.setSession("root-default")
+    window.hudTest.setQuotaVisible(true)
   })
-  assert.equal(order.firstHasUpdate, true, "更新提示应是 HUD 内容的第一个区块")
-  assert.equal(order.updateBeforeContext, true, "更新提示应排在上下文卡片之前")
-  assert.match(order.text, /9\.9\.9/, "更新提示应显示最新版本")
+  await assertFirstTitle("上下文")
+  await page.evaluate(() => window.hudTest.setContextVisible(false))
+  await assertFirstTitle("额度")
+  await page.evaluate(() => window.hudTest.setQuotaVisible(false))
+  await assertFirstTitle("子代理")
 
-  await page.locator(".oc-hud-update__dismiss").click()
-  await page.waitForFunction(() => !document.querySelector(".oc-hud-update"))
+  await page.evaluate((version) => {
+    window.hudTest.setUpdate(version)
+    window.hudTest.setSession("root-empty")
+  }, latest)
+  assert.ok((await textAt(0)).includes(`v${latest} 可用`))
+  assert.equal(await sections.count(), 1, "只有更新提示时不应另加版本行")
+  assert.equal(await version.count(), 0)
+  await dismiss.click()
+  assert.equal(await sections.count(), 0, "无其他内容时不应留下版本占位")
   assert.deepEqual(page.__errors, [], `页面异常：${page.__errors.join(" | ")}`)
 }
 
@@ -258,7 +280,7 @@ try {
     ["切会话后不发起旧队列", "root-long", testSessionSwitchDropsQueue],
     ["新运行任务不被历史队列拖住", "root-long", testRunningNotBlocked],
     ["无子代理会话不发请求", "root-empty", testEmptySession],
-    ["更新提示排在 HUD 内容最前", "root-context", testUpdateBannerFirst],
+    ["当前版本只显示在第一张可见数据卡片的标题右侧", "root-context", testCurrentVersionInFirstCard],
   ]
   for (const [name, sessionID, fn] of cases) {
     if (await runCase(browser, name, sessionID, fn)) passed++

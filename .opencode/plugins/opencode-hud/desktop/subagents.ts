@@ -203,7 +203,7 @@ function subagentCard(props: SubagentSectionProps): HTMLElement {
   const counts = createMemo(() => subagentCounts(props.rows()))
   const total = createMemo(() => totalTokensText(props.rows()))
 
-  const { root, body } = card(SECTION_SUBAGENT_TITLE, "agents")
+  const { root, body } = card(SECTION_SUBAGENT_TITLE, "agents", props.showVersion)
   append(body, countsRow({ counts, total }), taskList(() => parts().head))
 
   const tail = div("oc-hud-agent__tail")
@@ -223,6 +223,7 @@ function subagentCard(props: SubagentSectionProps): HTMLElement {
 }
 
 export type SubagentSectionProps = {
+  showVersion?: () => boolean
   rows: () => readonly SubagentRow[]
   onVisibleDetails: (ids: readonly string[]) => void
 }

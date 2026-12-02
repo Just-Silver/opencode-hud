@@ -258,6 +258,7 @@ function Counts(props: {
 }
 
 export function SubagentSection(props: {
+  showVersion?: boolean
   rows: readonly SubagentRow[]
   /** 动画帧号；由 useSubagents 的 80ms 运行态 interval 驱动 */
   frame: number
@@ -278,7 +279,7 @@ export function SubagentSection(props: {
   // 无子代理 → 整块不渲染（不给「无子代理」占位）
   return (
     <Show when={props.rows.length > 0}>
-      <DashboardCard title={SECTION_SUBAGENT_TITLE}>
+      <DashboardCard title={SECTION_SUBAGENT_TITLE} showVersion={props.showVersion}>
         <Counts
           counts={counts()}
           total={total()}

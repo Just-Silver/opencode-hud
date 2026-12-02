@@ -70,7 +70,7 @@ function contextCard(stats: SessionStats): HTMLElement {
     return capacity === undefined || used === undefined ? undefined : Math.max(0, capacity - used)
   }
 
-  const { root, body } = card(SECTION_CONTEXT_TITLE, "context")
+  const { root, body } = card(SECTION_CONTEXT_TITLE, "context", () => true)
   const meter = div("oc-hud-context")
   bindAttr(meter, "data-tone", () => usageTone(pct(), "accent"))
   const hero = div("oc-hud-context__hero")
@@ -192,10 +192,10 @@ function quotaGroup(row: () => QuotaRow, onToggle: (pid: string) => void): HTMLE
   return host
 }
 
-function quotaSection(props: HudViewProps["quota"]): HTMLElement {
+function quotaSection(props: HudViewProps["quota"], showVersion: () => boolean): HTMLElement {
   const host = div("oc-hud__section")
   show(host, () => props.rows().length > 0, () => {
-    const { root, body } = card(SECTION_QUOTA_TITLE, "quota")
+    const { root, body } = card(SECTION_QUOTA_TITLE, "quota", showVersion)
     const list = div("oc-hud-quota")
     index(list, props.rows, (row) => quotaGroup(row, (pid) => props.toggle(pid)))
     body.append(list)
@@ -230,8 +230,9 @@ export function HudView(props: HudViewProps): JSX.Element {
   const root = div("oc-hud")
   root.setAttribute("data-scrollable", "")
   const hasUsage = () => props.stats.usage() !== undefined
+  const hasQuota = () => props.quota.rows().length > 0
   const hasContent = createMemo(() =>
-    hasUsage() || props.quota.rows().length > 0 || props.agents.rows().length > 0 || props.update.show())
+    hasUsage() || hasQuota() || props.agents.rows().length > 0 || props.update.show())
   bindHidden(root, () => !hasContent())
   show(root, hasContent, () => {
     const stack = div("oc-hud__stack")
@@ -242,11 +243,12 @@ export function HudView(props: HudViewProps): JSX.Element {
       return group
     })
     const agents = createComponent(SubagentSection, {
+      showVersion: () => !hasUsage() && !hasQuota(),
       rows: () => props.agents.rows(),
       onVisibleDetails: (ids) => props.agents.setVisibleDetails(ids),
     }) as unknown as Node
     append(stack, updateBanner(props.update, (version) => props.onOpenUpdate(version)),
-      usage, quotaSection(props.quota), agents)
+      usage, quotaSection(props.quota, () => !hasUsage()), agents)
     return stack
   })
   return root

@@ -69,6 +69,7 @@ function TokenRow(props: {
 }
 
 export function ContextSection(props: {
+  showVersion?: boolean
   usage: UsageData
   ctxUsage: number | undefined
   ctxPct: number | undefined
@@ -84,7 +85,7 @@ export function ContextSection(props: {
         : `${fmtTokens(props.ctxUsage)} / ${fmtTokens(props.limit)}`
 
   return (
-    <DashboardCard title={SECTION_CONTEXT_TITLE}>
+    <DashboardCard title={SECTION_CONTEXT_TITLE} showVersion={props.showVersion}>
       {/* ① 上下文占用：百分比 + 当前/上限 + 主进度条 */}
       <box flexDirection="row" height={1}>
         <text fg={contextColor(props.ctxPct)}>

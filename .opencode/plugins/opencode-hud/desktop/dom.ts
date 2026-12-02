@@ -11,6 +11,7 @@ import {
   type JSX,
 } from "solid-js"
 import { insert } from "solid-js/web"
+import { VERSION } from "../update/version.ts"
 
 type Read<T> = () => T
 
@@ -173,10 +174,15 @@ export function icon(name: keyof typeof iconPaths, className = "oc-hud-icon"): S
   return svg
 }
 
-export function card(title: string, name?: keyof typeof iconPaths): { root: HTMLElement; body: HTMLElement } {
+export function card(title: string, name?: keyof typeof iconPaths, showVersion?: Read<boolean>): { root: HTMLElement; body: HTMLElement } {
   const root = h("section", "oc-hud-card")
   const heading = h("h2", "oc-hud-card__title")
-  append(heading, name && icon(name), title)
+  append(heading, name && icon(name), span(undefined, title))
+  if (showVersion) {
+    const version = span("oc-hud-card__version")
+    bindText(version, () => showVersion() ? `v${VERSION}` : "")
+    heading.append(version)
+  }
   const body = div("oc-hud-card__body")
   root.append(heading, body)
   return { root, body }

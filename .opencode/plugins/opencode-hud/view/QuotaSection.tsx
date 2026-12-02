@@ -90,13 +90,14 @@ function QuotaGroup(props: {
 }
 
 export function QuotaSection(props: {
+  showVersion?: boolean
   rows: QuotaRow[]
   onToggle: (pid: string) => void
 }): JSX.Element {
   return (
     // 空列表 → 整个额度卡片不渲染（没有可用额度数据即隐藏，不留「无数据」占位）
     <Show when={props.rows.length > 0}>
-      <DashboardCard title={SECTION_QUOTA_TITLE}>
+      <DashboardCard title={SECTION_QUOTA_TITLE} showVersion={props.showVersion}>
         {/* 紧凑排布：组头 / 条目 / 下一组紧邻，不插空行（37 列侧栏优先信息密度） */}
         <box flexDirection="column">
           <Index each={props.rows}>
