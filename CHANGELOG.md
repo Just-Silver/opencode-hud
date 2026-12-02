@@ -3,6 +3,25 @@
 本仓库所有重要变更记录于此，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [5.4.8](https://github.com/Just-Silver/opencode-hud/compare/v5.4.7...v5.4.8) - 2026-12-02
+
+
+### 其他
+
+- 移除桌面上下文状态提示
+
+### 文档
+
+- **update** 增加桌面自更新演练脚本与操作说明
+- 收敛项目文档职责与维护入口
+
+### 新功能
+
+- 在首张数据卡片右侧显示 HUD 版本
+
+### 杂项
+
+- 发布 v5.4.8（v4.1.x 用户需重跑安装脚本并手工删除 opencode-tui-usage 旧目录；Windows 桌面 v5.4.6 及更早版本需重跑安装脚本）
 ## [5.4.7](https://github.com/Just-Silver/opencode-hud/compare/v5.4.6...v5.4.7) - 2026-12-01
 
 
