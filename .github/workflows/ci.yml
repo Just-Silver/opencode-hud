@@ -105,7 +105,7 @@ jobs:
       - name: Bash 语法检查
         shell: bash
         run: |
-          for script in install.sh uninstall.sh scripts/build-desktop.sh scripts/build-release-asset.sh; do
+          for script in install.sh uninstall.sh scripts/build-desktop.sh scripts/build-release-asset.sh scripts/dev-mode.sh; do
             bash -n "$script"
           done
 

@@ -46,6 +46,22 @@ bash scripts/build-desktop.sh .opencode/plugins/opencode-hud .opencode/plugins/o
 
 该开发配置不能与同 ID 的全局脚本安装同时启用。OpenCode Desktop 2.4.3 实测：全局 `plugins/opencode-hud/` 与配置中的源码目录同时存在时，前者为 `active`，后者为 `Duplicate plugin ID: opencode-hud`；重新构建源码不会替换正在使用的旧 bundle。要切换到源码，先把全局旧副本备份到插件发现目录以外（不要只在 `plugins/` 内改名），保留 `opencode.json` 的源码路径。用本机服务的 `GET /api/plugin` 核对只有源码路径显示为 `active`，必要时再重新打开桌面。
 
+### 源码与全局安装之间切换
+
+切换用脚本，不要手工改配置：
+
+```bash
+bash scripts/dev-mode.sh on      # 备份全局安装 → 配置指向本仓库 → 构建桌面 bundle
+bash scripts/dev-mode.sh status  # 只读核对：配置项、全局安装、备份、更新缓存、服务实际 active 源
+bash scripts/dev-mode.sh off     # 移除配置项 → 恢复备份 → 清更新检查/待应用/上次结果三个缓存
+```
+
+- `on` 默认构建 `gui-experimental.js`（宿主不构建源码），`--no-build` 跳过；`--restart` 同时重启后台服务。`on` / `off` 幂等。
+- 全局旧副本备份到 `<配置根>/backups/`（插件发现目录之外）；每次改配置前另存 `opencode.json.<时间>.bak`。
+- `off` 恢复的是开发前那一份安装，随后可直接 `bash scripts/test-desktop-update.sh` 测更新链路。
+- **必须先 `off` 才能测更新**：源码模式下更新落位写的是全局 `plugins/opencode-hud`，实际加载的仍是仓库源码，落位不会生效。
+- 脚本只编辑全局 `opencode.json`；只有 `opencode.jsonc` 时不会自动改（会丢注释），需按本节开头手工加入路径。
+
 桌面浏览器回归从 `tests/desktop-browser/` 运行：`npm ci` → `npm exec -- playwright install chromium` → `npm test`。CI 在 Ubuntu 加 `--with-deps` 安装 Chromium 依赖。测试使用真实 HUD 视图、注入宿主数据，不启动 OpenCode、不安装插件，也不替代宿主加载冒烟。正式发布的归档安装门禁见 [交付链路](delivery.md#ci-门禁)。
 
 仅为验证服务器发现与 RPC 时，可用随 Desktop 分发的 CLI，在隔离的配置、数据和状态目录运行普通 `serve`，显式指定独立回环端口且不加 `--service`。不要启第二个正式 Desktop 来隔离测试：独立界面数据目录并不能阻止它探测真实共享服务。

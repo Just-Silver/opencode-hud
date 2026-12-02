@@ -41,6 +41,7 @@ bash scripts/test-desktop-update.sh --verify
 
 ## 注意
 
+- 当前处于源码模式（`scripts/dev-mode.sh on`）时先 `bash scripts/dev-mode.sh off`：更新落位写的是全局 `plugins/opencode-hud`，源码模式下实际加载的仍是仓库源码，落位不会生效。
 - 脚本只做准备工作；**最后两步必须人点**——那正是被测路径（IPC + 退出落位），脚本代替不了。
 - 准备阶段会临时装一个「版本号落后一格」的构建；不测了就 `--restore`，或直接重跑安装脚本。
 - 同一台机器同时只跑一次；脚本不动目录锁，测试期间别并行跑安装脚本。
