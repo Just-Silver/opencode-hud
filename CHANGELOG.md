@@ -3,6 +3,16 @@
 本仓库所有重要变更记录于此，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.0](https://github.com/Just-Silver/opencode-hud/compare/v5.4.8...v6.0.0) - 2026-12-19
+
+
+### 新功能
+
+- 桌面 HUD 重写为 Rune 契约 1.22 插件并发布 6.0.0（破坏性变更）
+
+### 杂项
+
+- **dev** 增加源码模式切换脚本与开发流程说明
 ## [5.4.8](https://github.com/Just-Silver/opencode-hud/compare/v5.4.7...v5.4.8) - 2026-12-02
 
 
