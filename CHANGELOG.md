@@ -3,6 +3,12 @@
 本仓库所有重要变更记录于此，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.2](https://github.com/Just-Silver/opencode-hud/compare/v6.0.1...v6.0.2) - 2026-12-19
+
+
+### 修复
+
+- 修复更新弹窗命令溢出与更新检查 403，发布 6.0.2
 ## [6.0.1](https://github.com/Just-Silver/opencode-hud/compare/v6.0.0...v6.0.1) - 2026-12-19
 
 
