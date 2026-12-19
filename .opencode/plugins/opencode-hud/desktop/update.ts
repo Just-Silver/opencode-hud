@@ -1,11 +1,22 @@
-// ─── Rune 桌面更新检查：GitHub API + App 数据文件缓存（纯逻辑，可注入测试） ───
-// Rune 的 Http.FetchAsync 跟随重定向且不暴露最终 URL，无法沿用 github.com `/releases/latest`
-// 的 302 Location 读取；改为读 api.github.com 的 releases/latest（24h 磁盘缓存，限流可忽略）。
+// ─── Rune 桌面更新检查：版本源 + App 数据文件缓存（纯逻辑，可注入测试） ───
+// api.github.com 匿名限流 60 次/小时，共享出口容易 403；优先读 raw 的 main 分支 VERSION，
+// 失败再回退 api.github.com releases/latest。Rune 的 Http.FetchAsync 跟随重定向且不暴露最终 URL，
+// 无法沿用 github.com `/releases/latest` 的 302 Location。
 import { parseUpdateCache, runUpdateCheck, type UpdateInfo } from "../update/check.ts"
 import { parseFormalTag, releasePageUrl } from "../update/release.ts"
 
+export const DESKTOP_UPDATE_VERSION_URL =
+  "https://raw.githubusercontent.com/Just-Silver/opencode-hud/main/.opencode/plugins/opencode-hud/update/version.ts"
 export const DESKTOP_UPDATE_API_URL = "https://api.github.com/repos/Just-Silver/opencode-hud/releases/latest"
 export const DESKTOP_UPDATE_CACHE_FILE = "update-check.json"
+
+export function parseVersionFromSource(text: unknown): string | undefined {
+  if (typeof text !== "string") return undefined
+  const match = /export\s+const\s+VERSION\s*=\s*"([^"]+)"/.exec(text)
+  if (!match) return undefined
+  const tag = `v${match[1]}`
+  return parseFormalTag(tag) ? tag : undefined
+}
 
 export function parseLatestTagFromApi(json: unknown): string | undefined {
   if (typeof json !== "object" || json === null) return undefined

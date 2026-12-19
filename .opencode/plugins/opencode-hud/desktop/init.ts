@@ -28,9 +28,11 @@ import { openHudForSession } from "./auto-open.ts"
 import {
   DESKTOP_UPDATE_API_URL,
   DESKTOP_UPDATE_CACHE_FILE,
+  DESKTOP_UPDATE_VERSION_URL,
   checkDesktopUpdateFor,
   installCommandFor,
   parseLatestTagFromApi,
+  parseVersionFromSource,
   releaseUrlForVersion,
 } from "./update.ts"
 import { renderHud, renderPerfSlot, renderUpdateDialog, type HudActions, type HudViewData } from "./view.ts"
@@ -78,6 +80,20 @@ export default plugin.defineWindow((ctx: any) => {
     task.spawn(async () => {
       const info = await checkDesktopUpdateFor({
         fetchTag: async () => {
+          try {
+            const res = await Http.FetchAsync({
+              url: DESKTOP_UPDATE_VERSION_URL,
+              method: "GET",
+              headers: { "User-Agent": "opencode-hud" },
+              timeout: 8,
+            })
+            if (res && res.ok) {
+              const tag = parseVersionFromSource(res.text)
+              if (tag) return tag
+            }
+          } catch {
+            // 回退 API
+          }
           try {
             const res = await Http.FetchAsync({
               url: DESKTOP_UPDATE_API_URL,

@@ -25,9 +25,10 @@
 ## 更新检查
 
 - TUI / Server 的更新检查走 `github.com/<repo>/releases/latest` 的 302 `Location`，**不要改 `api.github.com`**（未认证限流 60 次/小时，部分网络直接 403）。节流：成功 TTL 24h / 失败冷却 1h / 超时 8s；缓存写到 `pluginDataDir()/update-check.json`。
-- Rune Desktop 的 `Http.FetchAsync` 跟随重定向且不暴露最终 URL，无法读取 302 `Location`；桌面端改读 `api.github.com/repos/<repo>/releases/latest` 的 `tag_name`，沿用同一套节流常量与 `resolveUpdate` 判定（`update/check.ts`），缓存写到插件自己的 `App` 数据目录 `update-check.json`。失败仍静默并保留上次成功版本。
+- Rune Desktop 的 `Http.FetchAsync` 跟随重定向且不暴露最终 URL，无法读取 302 `Location`；桌面端优先读 `raw.githubusercontent.com` 上 `main` 的 `.opencode/plugins/opencode-hud/update/version.ts` 里的 `VERSION`（不经 `api.github.com`，避免匿名限流 403），失败再回退 `api.github.com/repos/<repo>/releases/latest` 的 `tag_name`，沿用同一套节流常量与 `resolveUpdate` 判定（`update/check.ts`），缓存写到插件自己的 `App` 数据目录 `update-check.json`。失败仍静默并保留上次成功版本。
+- **不要改成只读 `api.github.com`**：未认证 60 次/小时，共享出口已实测 403；桌面端 raw 版本源是主路径，API 仅作回退。
 - 一键更新是插件自包含（TUI）：取 `.sha256` → 有界下载 → 解压前扫描归档头（与安装脚本同一套规则）→ 目录锁内落位 `globalPluginDir()`；任何校验失败都不触碰现有安装，也不回退源码归档/`git clone`/`main`。**不要改回“下载并执行安装脚本”**：`irm ... | iex` 会被 Windows Defender 判为 `Trojan:Win32/Commando.A!ml`。`child_process` 只用于本地 `tar`（120s 超时、`windowsHide`）。Rune Desktop 不自行安装更新，只在弹窗给出可复制的安装命令与发布页链接，由用户重跑安装脚本并重启 Desktop。
-- 「保留旧成功版本」的共享逻辑在 `update/check.ts`；`update/index.ts` 负责 TUI/Server 的磁盘缓存与 `releases/latest` 跳转抓取，`desktop/update.ts` 负责 Rune 端的 API tag 解析与缓存注入。
+- 「保留旧成功版本」的共享逻辑在 `update/check.ts`；`update/index.ts` 负责 TUI/Server 的磁盘缓存与 `releases/latest` 跳转抓取，`desktop/update.ts` 负责 Rune 端的 raw 版本源解析（API 仅回退）与缓存注入。
 
 ## 落位：Windows 与更新约束
 

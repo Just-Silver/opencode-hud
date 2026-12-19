@@ -52,7 +52,7 @@
 | 子代理列表 | `session.family(sessionID)` | 客户端 `listChildren` 走完全部分页（200/页）→ 全量 |
 | 子代理用量 / 耗时 / 标题 | 各子会话自己的 `SessionInfo`（`tokens`/`time`/`title`/`agent`） | 权威全量；耗时用 `time.idle` 并在 UI 侧高水位钳制 |
 | 性能（首字/速度） | 宿主消息投影中各自最近的有效样本 | 见 [性能指标](design-performance-footer.md) |
-| 更新提示 | TUI/Server：`github.com/<repo>/releases/latest` 的 302 tag + 本地缓存文件；Rune Desktop：`api.github.com/.../releases/latest` 的 `tag_name` + App 数据目录缓存 | Rune `Http.FetchAsync` 跟随重定向且不暴露最终 URL，不能读 302 `Location`，故桌面走 API（未认证限流可忽略）；TUI/Server 仍走 302，不用 `api.github.com` |
+| 更新提示 | TUI/Server：`github.com/<repo>/releases/latest` 的 302 tag + 本地缓存文件；Rune Desktop：`raw.githubusercontent.com` `main` 的 `version.ts` `VERSION`（失败回退 `api.github.com/.../releases/latest` 的 `tag_name`）+ App 数据目录缓存 | Rune `Http.FetchAsync` 跟随重定向且不暴露最终 URL，不能读 302 `Location`；`api.github.com` 匿名限流且共享出口易 403，桌面端主路径改读 raw 版本源；TUI/Server 仍走 302，不用 `api.github.com` |
 
 三条判据（以后加字段先归类，再选源）：
 

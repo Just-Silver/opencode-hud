@@ -837,25 +837,44 @@ export function renderUpdateDialog(view: View, props: UpdateDialogProps): UiNode
       color: "text-base",
       wrap: true,
     }),
-    ui.text("Rune 桌面插件不能自行覆盖安装目录。请在终端运行安装脚本完成更新，然后重启 OpenCode Desktop：", {
+    ui.text("Rune 桌面插件不能自行覆盖安装目录。请在终端运行安装脚本完成更新：", {
       key: "update-guide",
       size: 12,
       color: "text-weak",
       wrap: true,
     }),
-    ui.box(
-      { key: "update-command-box", w: "full", pad: 8, radius: 6, fill: "surface-2", border: "border-weak" },
+    ui.row(
+      {
+        key: "update-restart-note",
+        w: "full",
+        fill: "status-warning-bg",
+        border: "status-warning",
+        radius: 6,
+        px: 10,
+        py: 8,
+        gap: 8,
+        align: "center",
+        role: "alert",
+      },
       [
-        ui.text(props.command, {
-          key: "update-command",
-          size: 12,
-          mono: true,
-          selectable: true,
+        ui.icon("warning", { key: "update-restart-icon", size: 16, color: "status-warning" }),
+        ui.text("安装完成后必须重启 OpenCode Desktop 才会生效", {
+          key: "update-restart-text",
+          size: 13,
+          weight: "semibold",
+          color: "text-strong",
           wrap: true,
-          color: "text-base",
+          grow: 1,
+          minW: 0,
         }),
       ],
     ),
+    ui.code({
+      key: "update-command",
+      w: "full",
+      content: props.command,
+      wrap: true,
+    }),
     ui.row({ key: "update-actions", w: "full", justify: "end", gap: 8 }, buttons),
   ])
 }

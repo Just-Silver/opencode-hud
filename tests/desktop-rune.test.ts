@@ -29,6 +29,7 @@ import {
   checkDesktopUpdateFor,
   installCommandFor,
   parseLatestTagFromApi,
+  parseVersionFromSource,
   releaseUrlForVersion,
 } from "../.opencode/plugins/opencode-hud/desktop/update.ts"
 import { QUOTA_RPC_ID, type QuotaSnapshot } from "../.opencode/plugins/opencode-hud/quota/contract.ts"
@@ -516,6 +517,10 @@ test("桌面更新检查：Rune 走 API tag、缓存节流与失败保留旧版�
   assert.equal(parseLatestTagFromApi({ tag_name: "v9.9.9" }), "v9.9.9")
   assert.equal(parseLatestTagFromApi({ tag_name: "v9.9.9-rc.1" }), undefined)
   assert.equal(parseLatestTagFromApi({}), undefined)
+  assert.equal(parseVersionFromSource('// header\nexport const VERSION = "6.0.1"\n'), "v6.0.1")
+  assert.equal(parseVersionFromSource('export const VERSION = "6.0.1-rc.1"'), undefined)
+  assert.equal(parseVersionFromSource("not source"), undefined)
+  assert.equal(parseVersionFromSource(undefined), undefined)
 
   const now = 1_000_000
   let fetched = 0
