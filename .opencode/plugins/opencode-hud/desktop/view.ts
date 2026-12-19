@@ -1,283 +1,861 @@
-import { createComponent, createMemo, createUniqueId, type JSX } from "solid-js"
+// ─── Rune 桌面视图：声明式 ui.* 节点（语义 token 跟随主题） ───
+// 只负责把已整理好的数据画出来；取数、状态与事件都在 desktop/init.ts。
+import ui from "@opencode/ui"
 import type { QuotaItem, QuotaRow, UsageData } from "../model/types.ts"
-import { quotaStatusTrail, representativeItem } from "../model/quota.ts"
+import type { SubagentRow, SubagentState } from "../model/subagent.ts"
+import { quotaStatusTrail, representativeItem, type QuotaTrailTone } from "../model/quota-policy.ts"
 import {
-  fmtPct, fmtPctInt, fmtSec, fmtTokens, fmtTps, quotaPct, quotaSummaryText, sharePct,
+  fmtElapsed,
+  fmtPct,
+  fmtPctInt,
+  fmtPerf,
+  fmtSec,
+  fmtTokens,
+  fmtTpsText,
+  quotaPct,
+  quotaSummaryText,
+  sharePct,
 } from "../shared/format.ts"
-import type { useSessionStats } from "../view/hooks/useSessionStats.ts"
-import type { useSubagents } from "../view/hooks/useSubagents.ts"
-import { useSecondClock } from "../view/hooks/useClock.ts"
 import {
-  PCT_ERROR_THRESHOLD, PCT_WARN_THRESHOLD, SECTION_CONTEXT_TITLE, SECTION_QUOTA_TITLE,
+  PCT_ERROR_THRESHOLD,
+  PCT_WARN_THRESHOLD,
+  SECTION_CONTEXT_TITLE,
+  SECTION_QUOTA_TITLE,
+  SECTION_SUBAGENT_TITLE,
 } from "../view/theme.ts"
-import {
-  append, bindAttr, bindClass, bindHidden, bindText, button, card, div, forEach,
-  icon, index, progress, show, span,
-} from "./dom.ts"
-import { SubagentSection } from "./subagents.ts"
-
-export { hudStyles } from "./styles.ts"
-
-type SessionStats = ReturnType<typeof useSessionStats>
-type Subagents = ReturnType<typeof useSubagents>
-
-export type HudViewProps = {
-  stats: SessionStats
-  agents: Subagents
-  quota: { rows: () => QuotaRow[]; toggle(pid: string): void }
-  update: {
-    update: () => { latestVersion: string } | undefined
-    show: () => boolean
-    dismiss(): void
-  }
-  onOpenUpdate(version: string): void
-}
+import type { SessionStats } from "./data.ts"
 
 const EMPTY_USAGE: UsageData = { input: 0, output: 0, reasoning: 0, read: 0, write: 0, total: 0 }
 
-function usageTone(pct: number | undefined, low: "accent" | "success") {
-  if (pct === undefined) return "muted"
-  if (pct >= PCT_ERROR_THRESHOLD) return "error"
+type Tone = "accent" | "success" | "warning" | "danger" | "neutral"
+
+const STATUS_TEXT: Record<SubagentState, string> = {
+  running: "运行中",
+  succeeded: "完成",
+  failed: "失败",
+  interrupted: "中断",
+  stopped: "已停止",
+}
+
+function clampPct(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, value))
+}
+
+function toneColor(tone: Tone): string {
+  switch (tone) {
+    case "accent":
+      return "accent"
+    case "success":
+      return "status-success"
+    case "warning":
+      return "status-warning"
+    case "danger":
+      return "status-danger"
+    default:
+      return "text-weaker"
+  }
+}
+
+function contextTone(pct: number | undefined): Tone {
+  if (pct === undefined) return "neutral"
+  if (pct >= PCT_ERROR_THRESHOLD) return "danger"
   if (pct >= PCT_WARN_THRESHOLD) return "warning"
-  return low
+  return "accent"
 }
 
-function metric(label: string, value: () => string, extra?: () => string): HTMLElement {
-  const tile = div("oc-hud-metric")
-  const number = span("oc-hud-metric__value")
-  bindText(number, value)
-  append(tile, span("oc-hud-metric__label", label), number)
-  if (extra) {
-    const note = span("oc-hud-metric__note")
-    bindText(note, extra)
-    bindHidden(note, () => !extra())
-    tile.append(note)
+function usageTone(pct: number | undefined): Tone {
+  if (pct === undefined) return "neutral"
+  if (pct >= PCT_ERROR_THRESHOLD) return "danger"
+  if (pct >= PCT_WARN_THRESHOLD) return "warning"
+  return "success"
+}
+
+function stateTone(state: SubagentState): Tone {
+  switch (state) {
+    case "running":
+      return "success"
+    case "failed":
+      return "danger"
+    default:
+      return "warning"
   }
-  return tile
 }
 
-function contextCard(stats: SessionStats): HTMLElement {
-  const pct = stats.ctxPct
-  const count = (value: number | undefined) =>
-    value === undefined || !Number.isFinite(value) ? "—" : fmtTokens(value)
-  const limit = () => {
-    const value = stats.limit()
-    return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined
-  }
-  const remaining = () => {
-    const capacity = limit()
-    const used = stats.ctxUsage()
-    return capacity === undefined || used === undefined ? undefined : Math.max(0, capacity - used)
-  }
-
-  const { root, body } = card(SECTION_CONTEXT_TITLE, "context", () => true)
-  const meter = div("oc-hud-context")
-  bindAttr(meter, "data-tone", () => usageTone(pct(), "accent"))
-  const hero = div("oc-hud-context__hero")
-  const main = div("oc-hud-context__headline")
-  const value = span("oc-hud-context__pct")
-  bindText(value, () => fmtPct(pct()) || "—")
-  append(main, span("oc-hud-context__label", "上下文使用率"), value)
-  const remainingValue = span("oc-hud-context__remaining")
-  bindText(remainingValue, () => count(remaining()))
-  const available = div("oc-hud-context__available")
-  append(available, span("oc-hud-context__label", "剩余空间"), remainingValue)
-  append(hero, main, available)
-  const capacity = div("oc-hud-context__capacity")
-  bindText(capacity, () => `已用 ${count(stats.ctxUsage())} / 容量 ${count(limit())}`)
-  append(meter, hero, progress(pct, () => "var(--oc-tone)", "oc-hud-bar oc-hud-bar--context", () => "上下文使用率"), capacity)
-
-  const metrics = div("oc-hud-metrics")
-  append(metrics, metric("Token 总量", () => fmtTokens((stats.usage() ?? EMPTY_USAGE).total)),
-    metric("缓存命中", () => fmtPct(stats.cacheRate()) || "—"))
-  append(body, meter, metrics)
-  return root
+function count(value: number | undefined): string {
+  return value === undefined || !Number.isFinite(value) ? "—" : fmtTokens(value)
 }
 
-function tokenCard(stats: SessionStats): HTMLElement {
-  const usage = () => stats.usage() ?? EMPTY_USAGE
-  const { root, body } = card("Token 明细", "tokens")
-  const grid = div("oc-hud-token-grid")
-  const tile = (label: string, tone: string, key: "input" | "output" | "read" | "write" | "reasoning") => {
-    const node = metric(label, () => fmtTokens(usage()[key]), () => sharePct(usage()[key], usage().total))
-    node.classList.add("oc-hud-token")
-    node.dataset.tone = tone
-    return node
-  }
-  const write = tile("缓存写", "cache", "write")
-  bindHidden(write, () => usage().write <= 0)
-  const reasoning = tile("推理", "warning", "reasoning")
-  bindHidden(reasoning, () => usage().reasoning <= 0)
-  append(grid, tile("输入", "info", "input"), tile("输出", "output", "output"),
-    tile("缓存读", "cache", "read"), reasoning, write)
-  body.append(grid)
-  return root
-}
-
-function titledText(className: string, read: () => string): HTMLSpanElement {
-  const label = span(className)
-  bindText(label, read)
-  bindAttr(label, "title", read)
-  return label
-}
-
-function resetText(hint: string) {
+function resetText(hint: string): string {
   return hint.replace(/^↻\s*/, "重置 ")
 }
 
-function barRow(item: QuotaItem): HTMLElement {
-  const row = div("oc-hud-bar-row")
-  const pct = () => quotaPct(item)
-  const value = () => pct() === undefined ? (item.text ?? "") : fmtPctInt(pct())
-  const label = titledText("oc-hud-bar__label", () => item.label)
-  const amount = titledText("oc-hud-bar__value", value)
-  bindHidden(amount, () => !value())
-  amount.dataset.tone = usageTone(pct(), "success")
-  const header = div("oc-hud-bar__head")
-  append(header, label, amount)
-  const bar = progress(pct, () => "var(--oc-tone)", "oc-hud-bar oc-hud-bar--quota", () => `${item.label} 已用比例`)
-  bar.dataset.tone = usageTone(pct(), "success")
-  append(row, header, bar)
-  if (item.hint) {
-    const hint = div("oc-hud-bar__hint")
-    append(hint, item.hint.startsWith("↻") && icon("refresh"), span(undefined, resetText(item.hint)))
-    row.append(hint)
+function card(
+  key: string,
+  title: string,
+  icon: string,
+  body: UiNode[],
+  version?: string,
+): UiNode {
+  const heading: UiNode[] = [
+    ui.icon(icon as never, { key: `${key}-icon`, size: 13, color: "accent" }),
+    ui.text(title, { key: `${key}-title`, size: 13, weight: "semibold", color: "text-strong" }),
+  ]
+  if (version) {
+    heading.push(ui.spacer({ key: `${key}-spacer` }))
+    heading.push(ui.text(version, { key: `${key}-version`, size: 11, color: "text-weak", noWrap: true }))
   }
-  return row
+  return ui.col(
+    { key, w: "full", fill: "surface-1", border: "border-weak", radius: 8, pad: 12, gap: 10 },
+    [ui.row({ key: `${key}-head`, w: "full", align: "center", gap: 6 }, heading), ...body],
+  )
 }
 
-function quotaGroup(row: () => QuotaRow, onToggle: (pid: string) => void): HTMLElement {
-  // 秒级时钟只给状态文字，额度周期仍只随数据刷新。
-  const now = useSecondClock()
-  const item = createMemo(() => representativeItem(row().data.items))
-  const trail = createMemo(() => quotaStatusTrail(row().status, true, now()))
-  const hasTrail = createMemo(() => trail() !== undefined)
-  const trailTone = createMemo(() => trail()?.tone ?? "muted")
-  const summary = createMemo(() => quotaSummaryText(item()).replace(/↻\s*/, "重置 "))
-  const panelId = `oc-hud-quota-${createUniqueId()}`
-
-  const host = div("oc-hud-quota__group-host")
-  bindAttr(host, "data-current", () => row().current ? "true" : undefined)
-  const head = button("oc-hud-quota__group")
-  bindAttr(head, "aria-expanded", () => row().open)
-  bindAttr(head, "aria-controls", () => row().open ? panelId : undefined)
-  bindAttr(head, "aria-current", () => row().current ? "true" : undefined)
-  const name = titledText("oc-hud-quota__name", () => row().name)
-  const titleRow = div("oc-hud-quota__title-row")
-  const trailNode = span("oc-hud-quota__trail")
-  const trailLabel = createMemo(() => {
-    const text = trail()?.text ?? ""
-    if (text === "失败") return "查询失败"
-    if (text === "旧" || text.startsWith("旧 ")) return `数据过期${text.slice(1)}`
-    return text.replace(/^↻\s*/, row().status.fetching ? "" : "刷新 ")
-  })
-  bindText(trailNode, trailLabel)
-  bindHidden(trailNode, () => !hasTrail())
-  bindAttr(trailNode, "data-tone", () => trailTone() === "danger" ? "error" : trailTone() === "accent" ? "warning" : "muted")
-  const summaryNode = titledText("oc-hud-quota__summary", summary)
-  bindHidden(summaryNode, () => row().open || !summary())
-  bindAttr(summaryNode, "data-tone", () => usageTone(quotaPct(item()), "success"))
-  append(titleRow, name, trailNode, icon("chevron", "oc-hud-quota__arrow"))
-  append(head, titleRow, summaryNode)
-  head.addEventListener("click", () => onToggle(row().pid))
-
-  const panelHost = div("oc-hud-quota__panel-host")
-  show(panelHost, () => row().open, () => {
-    const panel = div("oc-hud-quota__panel")
-    panel.id = panelId
-    forEach(panel, () => row().data.items, barRow)
-    return panel
-  })
-  append(host, head, panelHost)
-  return host
+function metricTile(
+  key: string,
+  label: string,
+  value: number,
+  text: string,
+  opts?: { note?: string; tone?: Tone; dot?: boolean },
+): UiNode {
+  const color = opts?.tone ? toneColor(opts.tone) : "text-strong"
+  const labelChildren: (UiNode | string)[] = []
+  if (opts?.dot && opts.tone) {
+    labelChildren.push(ui.box({ key: `${key}-dot`, w: 6, h: 6, radius: 3, fill: toneColor(opts.tone) }))
+  }
+  labelChildren.push(ui.text(label, { key: `${key}-label`, size: 11, color: "text-weak" }))
+  const children: UiNode[] = [
+    ui.row({ key: `${key}-head`, w: "full", align: "center", gap: 5 }, labelChildren),
+    ui.metric({
+      key: `${key}-value`,
+      value,
+      text,
+      size: 15,
+      weight: "semibold",
+      animate: false,
+      tabular: true,
+      color: color as never,
+    }),
+  ]
+  if (opts?.note) {
+    children.push(ui.text(opts.note, { key: `${key}-note`, size: 10, color: "text-weaker", noWrap: true }))
+  }
+  return ui.col(
+    { key, grow: 1, minW: 0, gap: 3, pad: 8, radius: 6, fill: "surface-2" },
+    children,
+  )
 }
 
-function quotaSection(props: HudViewProps["quota"], showVersion: () => boolean): HTMLElement {
-  const host = div("oc-hud__section")
-  show(host, () => props.rows().length > 0, () => {
-    const { root, body } = card(SECTION_QUOTA_TITLE, "quota", showVersion)
-    const list = div("oc-hud-quota")
-    index(list, props.rows, (row) => quotaGroup(row, (pid) => props.toggle(pid)))
-    body.append(list)
-    return root
-  })
-  return host
+function contextCard(stats: SessionStats, version: string | undefined): UiNode {
+  const pct = stats.ctxPct
+  const capacity = stats.limit !== undefined && Number.isFinite(stats.limit) && stats.limit > 0 ? stats.limit : undefined
+  const remaining =
+    capacity === undefined || stats.ctxUsage === undefined ? undefined : Math.max(0, capacity - stats.ctxUsage)
+  const tone = contextTone(pct)
+  const meter: UiNode[] = [
+    ui.row(
+      { key: "ctx-hero", w: "full", gap: 12, align: "start", justify: "between" },
+      [
+        ui.col({ key: "ctx-main", grow: 1, minW: 0, gap: 2 }, [
+          ui.text("上下文使用率", { key: "ctx-main-label", size: 11, color: "text-weak" }),
+          ui.metric({
+            key: "ctx-pct",
+            value: pct ?? 0,
+            text: fmtPct(pct) || "—",
+            size: 30,
+            weight: "bold",
+            lineHeight: 32,
+            tracking: -0.6,
+            animate: false,
+            color: toneColor(tone) as never,
+          }),
+        ]),
+        ui.col({ key: "ctx-avail", align: "end", gap: 2 }, [
+          ui.text("剩余空间", { key: "ctx-avail-label", size: 11, color: "text-weak" }),
+          ui.text(count(remaining), {
+            key: "ctx-avail-value",
+            size: 17,
+            weight: "semibold",
+            tabular: true,
+            color: "text-strong",
+          }),
+        ]),
+      ],
+    ),
+  ]
+  if (pct !== undefined) {
+    meter.push(
+      ui.progressBar({
+        key: "ctx-bar",
+        w: "full",
+        value: clampPct(pct),
+        max: 100,
+        tone: tone === "neutral" ? "accent" : tone,
+        height: 6,
+        label: "上下文使用率",
+      }),
+    )
+  }
+  meter.push(
+    ui.text(`已用 ${count(stats.ctxUsage)} / 容量 ${count(capacity)}`, {
+      key: "ctx-capacity",
+      size: 11,
+      color: "text-weak",
+      wrap: true,
+    }),
+  )
+  const usageTotal = (stats.usage ?? EMPTY_USAGE).total
+  return card("hud-context", SECTION_CONTEXT_TITLE, "brain", [
+    ui.col({ key: "ctx-body", w: "full", gap: 9 }, [
+      ...meter,
+      ui.divider({ key: "ctx-divider" }),
+      ui.row({ key: "ctx-metrics", w: "full", gap: 7 }, [
+        metricTile("ctx-total", "Token 总量", usageTotal, fmtTokens(usageTotal)),
+        metricTile(
+          "ctx-cache",
+          "缓存命中",
+          stats.cacheRate ?? 0,
+          fmtPct(stats.cacheRate) || "—",
+        ),
+      ]),
+    ]),
+  ], version)
 }
 
-function updateBanner(props: HudViewProps["update"], onOpen: (version: string) => void): HTMLElement {
-  const host = div("oc-hud__section")
-  show(host, () => props.show() && props.update() !== undefined, () => {
-    const row = div("oc-hud-update")
-    const open = button("oc-hud-update__body")
-    open.setAttribute("aria-label", "更新 opencode-hud")
-    const message = titledText("oc-hud-update__message", () => `v${props.update()?.latestVersion ?? ""} 可用 · 点击安装`)
-    append(open, icon("refresh"), message)
-    open.addEventListener("click", () => {
-      const info = props.update()
-      if (info) onOpen(info.latestVersion)
+function tokenCard(stats: SessionStats): UiNode {
+  const usage = stats.usage ?? EMPTY_USAGE
+  const tile = (
+    key: string,
+    label: string,
+    value: number,
+    tone: Tone,
+  ) =>
+    metricTile(key, label, value, fmtTokens(value), {
+      dot: true,
+      tone,
+      ...(usage.total > 0 ? { note: sharePct(value, usage.total) } : {}),
     })
-    const close = button("oc-hud-update__dismiss")
-    close.append(icon("close"))
-    close.setAttribute("aria-label", "关闭更新提示")
-    close.addEventListener("click", props.dismiss)
-    append(row, open, close)
-    return row
-  })
-  return host
+  const tiles: UiNode[] = [
+    tile("tok-input", "输入", usage.input, "accent"),
+    tile("tok-output", "输出", usage.output, "success"),
+    tile("tok-read", "缓存读", usage.read, "success"),
+  ]
+  if (usage.reasoning > 0) tiles.push(tile("tok-reasoning", "推理", usage.reasoning, "warning"))
+  if (usage.write > 0) tiles.push(tile("tok-write", "缓存写", usage.write, "success"))
+  const rows: UiNode[] = []
+  for (let i = 0; i < tiles.length; i += 2) {
+    const pair = tiles.slice(i, i + 2)
+    if (pair.length === 1) pair.push(ui.spacer({ key: `tok-spacer-${i}` }))
+    rows.push(ui.row({ key: `tok-row-${i}`, w: "full", gap: 7 }, pair))
+  }
+  return card("hud-tokens", "Token 明细", "window-analytics", [
+    ui.col({ key: "tok-grid", w: "full", gap: 7 }, rows),
+  ])
 }
 
-export function HudView(props: HudViewProps): JSX.Element {
-  const root = div("oc-hud")
-  root.setAttribute("data-scrollable", "")
-  const hasUsage = () => props.stats.usage() !== undefined
-  const hasQuota = () => props.quota.rows().length > 0
-  const hasContent = createMemo(() =>
-    hasUsage() || hasQuota() || props.agents.rows().length > 0 || props.update.show())
-  bindHidden(root, () => !hasContent())
-  show(root, hasContent, () => {
-    const stack = div("oc-hud__stack")
-    const usage = div("oc-hud__section")
-    show(usage, hasUsage, () => {
-      const group = div("oc-hud-usage")
-      append(group, contextCard(props.stats), tokenCard(props.stats))
-      return group
-    })
-    const agents = createComponent(SubagentSection, {
-      showVersion: () => !hasUsage() && !hasQuota(),
-      rows: () => props.agents.rows(),
-      onVisibleDetails: (ids) => props.agents.setVisibleDetails(ids),
-    }) as unknown as Node
-    append(stack, updateBanner(props.update, (version) => props.onOpenUpdate(version)),
-      usage, quotaSection(props.quota, () => !hasUsage()), agents)
-    return stack
-  })
-  return root
+function trailLabel(trail: { text: string; tone: QuotaTrailTone }, fetching: boolean): { text: string; color: string } {
+  let text = trail.text
+  if (text === "失败") text = "查询失败"
+  else if (text === "旧" || text.startsWith("旧 ")) text = `数据过期${text.slice(1)}`
+  else text = text.replace(/^↻\s*/, fetching ? "" : "刷新 ")
+  const color = trail.tone === "danger" ? "status-danger" : trail.tone === "accent" ? "status-warning" : "text-weaker"
+  return { text, color }
 }
 
-export function PerformanceView(props: { ttftMs?: number; tps?: number; compact?: boolean }): JSX.Element {
-  const root = div("oc-hud-perf")
-  const ttft = createMemo(() => fmtSec(props.ttftMs))
-  const tps = createMemo(() => fmtTps(props.tps))
-  const empty = createMemo(() => !ttft() && !tps())
+function quotaBarRow(item: QuotaItem, index: number): UiNode {
+  const pct = quotaPct(item)
+  const valueText = pct === undefined ? (item.text ?? "") : fmtPctInt(pct)
+  const tone = usageTone(pct)
+  const children: UiNode[] = [
+    ui.row({ key: `bar-head-${index}`, w: "full", align: "center", justify: "between", gap: 8 }, [
+      ui.text(item.label, { key: `bar-label-${index}`, size: 12, color: "text-base", truncate: true, shrink: true }),
+      valueText
+        ? ui.text(valueText, {
+            key: `bar-value-${index}`,
+            size: 12,
+            weight: "semibold",
+            tabular: true,
+            noWrap: true,
+            color: (pct === undefined ? "text-strong" : toneColor(tone)) as never,
+          })
+        : null,
+    ]),
+  ]
+  if (pct !== undefined) {
+    children.push(
+      ui.progressBar({
+        key: `bar-track-${index}`,
+        w: "full",
+        value: clampPct(pct),
+        max: 100,
+        tone: tone === "neutral" ? "success" : tone,
+        height: 5,
+        label: `${item.label} 已用比例`,
+      }),
+    )
+  }
+  if (item.hint) {
+    const isReset = item.hint.startsWith("↻")
+    children.push(
+      ui.row({ key: `bar-hint-${index}`, w: "full", align: "center", gap: 4 }, [
+        isReset ? ui.icon("refresh", { key: `bar-hint-icon-${index}`, size: 11, color: "text-weak" }) : null,
+        ui.text(isReset ? resetText(item.hint) : item.hint, {
+          key: `bar-hint-text-${index}`,
+          size: 11,
+          color: "text-weak",
+          wrap: true,
+        }),
+      ]),
+    )
+  }
+  return ui.col({ key: `bar-${index}`, w: "full", minW: 0, gap: 4 }, children)
+}
 
-  const leftRule = span("oc-hud-perf__rule")
-  const ttftLabel = span("oc-hud-perf__label", "TTFT ")
-  const ttftValue = span("oc-hud-perf__value")
-  bindText(ttftValue, ttft)
-  bindAttr(ttftValue, "title", () => ttft() ? `TTFT ${ttft()}` : undefined)
-  const dot = span("oc-hud-perf__sep", " · ")
-  const tpsValue = span("oc-hud-perf__value")
-  bindText(tpsValue, tps)
-  const unit = span("oc-hud-perf__label", " tok/s")
-  const rightRule = span("oc-hud-perf__rule oc-hud-perf__rule--grow")
-  append(root, leftRule, ttftLabel, ttftValue, dot, tpsValue, unit, rightRule)
+function quotaGroup(
+  row: QuotaRow,
+  now: number,
+  onToggle: (pid: string, visibleOpen: boolean) => void,
+): UiNode {
+  const item = representativeItem(row.data.items)
+  const trail = quotaStatusTrail(row.status, row.open, now)
+  const summary = quotaSummaryText(item).replace(/↻\s*/, "重置 ")
+  const summaryTone = usageTone(quotaPct(item))
+  const trailInfo = trail ? trailLabel(trail, row.status.fetching) : undefined
+  const titleRow: (UiNode | null)[] = [
+    ui.text(row.name, {
+      key: `q-name-${row.pid}`,
+      size: 12,
+      weight: "semibold",
+      truncate: true,
+      shrink: true,
+      color: row.current ? "accent" : "text-strong",
+      help: row.name,
+    }),
+    trailInfo
+      ? ui.text(trailInfo.text, {
+          key: `q-trail-${row.pid}`,
+          size: 11,
+          noWrap: true,
+          color: trailInfo.color as never,
+        })
+      : null,
+    ui.spacer({ key: `q-gap-${row.pid}` }),
+    ui.icon(row.open ? "chevron-down" : "chevron-right", {
+      key: `q-arrow-${row.pid}`,
+      size: 12,
+      color: "icon-weak",
+    }),
+  ]
+  const headerChildren: UiNode[] = [
+    ui.row({ key: `q-title-${row.pid}`, w: "full", align: "center", gap: 6 }, titleRow),
+  ]
+  if (!row.open && summary) {
+    headerChildren.push(
+      ui.text(summary, {
+        key: `q-summary-${row.pid}`,
+        size: 11,
+        wrap: true,
+        color: (summaryTone === "neutral" ? "text-weak" : toneColor(summaryTone)) as never,
+        help: summary,
+      }),
+    )
+  }
+  const children: UiNode[] = [
+    ui.col(
+      {
+        key: `q-head-${row.pid}`,
+        role: "button",
+        w: "full",
+        minW: 0,
+        gap: 2,
+        px: 6,
+        py: 5,
+        radius: 4,
+        hover: "surface-hover",
+        press: "surface-press",
+        label: `${row.name} 额度${row.open ? "，点击收起" : "，点击展开"}`,
+        onPress: () => onToggle(row.pid, row.open),
+      },
+      headerChildren,
+    ),
+  ]
+  if (row.open) {
+    children.push(
+      ui.col(
+        { key: `q-panel-${row.pid}`, w: "full", gap: 9, pt: 2, px: 8, pb: 6 },
+        row.data.items.map((entry, index) => quotaBarRow(entry, index)),
+      ),
+    )
+  }
+  return ui.col({ key: `quota-${row.pid}`, w: "full", minW: 0, gap: 2 }, children)
+}
 
-  bindClass(root, "oc-hud-perf--compact", () => props.compact === true)
-  bindHidden(ttftLabel, () => !ttft() || props.compact === true)
-  bindHidden(ttftValue, () => !ttft())
-  bindHidden(dot, () => !(ttft() && tps()))
-  bindHidden(tpsValue, () => !tps())
-  bindHidden(unit, () => !tps())
-  bindHidden(root, empty)
-  return root
+function quotaCard(
+  rows: QuotaRow[],
+  now: number,
+  onToggle: (pid: string, visibleOpen: boolean) => void,
+  version: string | undefined,
+): UiNode | undefined {
+  if (rows.length === 0) return undefined
+  return card(
+    "hud-quota",
+    SECTION_QUOTA_TITLE,
+    "status",
+    [ui.col({ key: "quota-list", w: "full", gap: 4 }, rows.map((row) => quotaGroup(row, now, onToggle)))],
+    version,
+  )
+}
+
+function statCell(key: string, label: string, value: string, color?: string): UiNode | null {
+  if (!value) return null
+  return ui.row({ key, align: "center", gap: 4, shrink: true }, [
+    ui.text(label, { key: `${key}-label`, size: 10, color: "text-weaker", noWrap: true }),
+    ui.text(value, {
+      key: `${key}-value`,
+      size: 11,
+      weight: "medium",
+      tabular: true,
+      noWrap: true,
+      color: (color ?? "text-strong") as never,
+    }),
+  ])
+}
+
+function metaLine(key: string, main: string, sub?: string): UiNode | null {
+  if (!main) return null
+  const children: (UiNode | null)[] = [
+    ui.text(main, {
+      key: `${key}-main`,
+      size: 11,
+      color: "text-weak",
+      truncate: true,
+      shrink: true,
+      help: main,
+    }),
+  ]
+  if (sub) {
+    children.push(ui.text("·", { key: `${key}-sep`, size: 11, color: "border-base", noWrap: true }))
+    children.push(
+      ui.text(sub, {
+        key: `${key}-sub`,
+        size: 11,
+        color: "text-base",
+        truncate: true,
+        shrink: true,
+        help: sub,
+      }),
+    )
+  }
+  return ui.row({ key, w: "full", minW: 0, align: "center", gap: 4 }, children)
+}
+
+function agentRow(row: SubagentRow): UiNode {
+  const tone = stateTone(row.state)
+  const heading = row.title || row.agent
+  const modelText = row.modelName ?? row.modelID ?? ""
+  const details: (UiNode | null)[] = [
+    metaLine(`agent-meta-${row.id}`, row.agentName ?? row.agent, row.providerName),
+    modelText ? metaLine(`agent-model-${row.id}`, modelText, row.variant) : null,
+  ]
+  const stats: (UiNode | null)[] = [
+    statCell(`agent-elapsed-${row.id}`, "耗时", fmtElapsed(row.elapsedMs)),
+    statCell(`agent-tokens-${row.id}`, "消耗", fmtTokens(row.tokens)),
+    statCell(
+      `agent-cache-${row.id}`,
+      "缓存",
+      row.cacheRate === undefined ? "" : fmtPct(row.cacheRate),
+      "status-success",
+    ),
+  ]
+  const perfText = fmtPerf(row.ttftMs, row.tps)
+  return ui.col(
+    { key: `agent-${row.id}`, w: "full", minW: 0, gap: 3, pad: 8, radius: 6, fill: "surface-2" },
+    [
+      ui.row({ key: `agent-title-${row.id}`, w: "full", align: "center", gap: 6 }, [
+        ui.box({ key: `agent-dot-${row.id}`, w: 6, h: 6, radius: 3, fill: toneColor(tone) as never }),
+        ui.text(heading, {
+          key: `agent-heading-${row.id}`,
+          size: 12,
+          weight: "semibold",
+          color: "text-strong",
+          truncate: true,
+          shrink: true,
+          grow: 1,
+          help: heading,
+        }),
+        ui.text(STATUS_TEXT[row.state], {
+          key: `agent-state-${row.id}`,
+          size: 10,
+          weight: "medium",
+          noWrap: true,
+          color: toneColor(tone) as never,
+        }),
+      ]),
+      ...details,
+      ui.row({ key: `agent-stats-${row.id}`, w: "full", gap: 8, wrap: true, align: "center" }, stats),
+      perfText
+        ? ui.row({ key: `agent-perf-${row.id}`, w: "full", align: "center", gap: 6 }, [
+            row.ttftMs !== undefined
+              ? ui.row({ key: `agent-ttft-${row.id}`, align: "center", gap: 4 }, [
+                  ui.text("TTFT", { key: `agent-ttft-label-${row.id}`, size: 10, color: "text-weaker" }),
+                  ui.text(fmtSec(row.ttftMs), {
+                    key: `agent-ttft-value-${row.id}`,
+                    size: 11,
+                    weight: "medium",
+                    tabular: true,
+                    color: "text-base",
+                  }),
+                ])
+              : null,
+            row.ttftMs !== undefined && row.tps !== undefined
+              ? ui.text("·", { key: `agent-perf-sep-${row.id}`, size: 11, color: "text-weaker" })
+              : null,
+            row.tps !== undefined
+              ? ui.text(fmtTpsText(row.tps), {
+                  key: `agent-tps-${row.id}`,
+                  size: 11,
+                  weight: "medium",
+                  tabular: true,
+                  color: "text-base",
+                })
+              : null,
+          ])
+        : null,
+    ],
+  )
+}
+
+function capsule(
+  key: string,
+  state: "running" | "stopped" | "failed",
+  label: string,
+  value: number,
+): UiNode {
+  const tone = state === "running" ? "success" : state === "failed" ? "danger" : "warning"
+  const bg = state === "running" ? "status-success-bg" : state === "failed" ? "status-danger-bg" : "status-warning-bg"
+  return ui.row(
+    {
+      key,
+      align: "center",
+      gap: 4,
+      px: 5,
+      py: 2,
+      radius: 4,
+      fill: bg,
+      help: `${label} ${value}`,
+    },
+    [
+      ui.box({ key: `${key}-dot`, w: 5, h: 5, radius: 3, fill: toneColor(tone) as never }),
+      ui.text(label, { key: `${key}-label`, size: 10, color: "text-weak", noWrap: true }),
+      ui.text(String(value), {
+        key: `${key}-value`,
+        size: 11,
+        weight: "semibold",
+        tabular: true,
+        noWrap: true,
+        color: toneColor(tone) as never,
+      }),
+    ],
+  )
+}
+
+function subagentCard(data: HudViewData, actions: HudActions): UiNode | undefined {
+  const { agents } = data
+  if (agents.rows.length === 0) return undefined
+  const head: UiNode[] = [
+    capsule("cap-running", "running", "运行中", agents.counts.running),
+    capsule("cap-stopped", "stopped", "已停止", agents.counts.stopped),
+  ]
+  if (agents.counts.failed > 0) head.push(capsule("cap-failed", "failed", "失败", agents.counts.failed))
+  head.push(ui.spacer({ key: "counts-gap" }))
+  if (agents.total) {
+    head.push(ui.text("合计", { key: "total-label", size: 11, color: "text-weaker", noWrap: true }))
+    head.push(
+      ui.text(agents.total, {
+        key: "total-value",
+        size: 11,
+        weight: "semibold",
+        tabular: true,
+        noWrap: true,
+        color: "text-strong",
+      }),
+    )
+  }
+  const body: UiNode[] = [
+    ui.row({ key: "agents-counts", w: "full", align: "center", gap: 5, wrap: true }, head),
+    ui.col({ key: "agents-head-list", w: "full", gap: 6 }, agents.head.map(agentRow)),
+  ]
+  if (agents.tail.length > 0) {
+    body.push(
+      ui.row(
+        {
+          key: "agents-more",
+          role: "button",
+          w: "full",
+          px: 6,
+          py: 4,
+          radius: 4,
+          hover: "surface-hover",
+          press: "surface-press",
+          align: "center",
+          gap: 5,
+          onPress: () => actions.toggleHistory(),
+        },
+        [
+          ui.icon(agents.showAllDone ? "chevron-down" : "chevron-right", {
+            key: "agents-more-icon",
+            size: 12,
+            color: "icon-weak",
+          }),
+          ui.text(agents.showAllDone ? "收起历史" : `更早的 ${agents.tail.length} 条`, {
+            key: "agents-more-text",
+            size: 11,
+            color: "text-weak",
+          }),
+        ],
+      ),
+    )
+    if (agents.showAllDone) {
+      body.push(ui.col({ key: "agents-tail-list", w: "full", gap: 6 }, agents.tail.map(agentRow)))
+    }
+  }
+  const version = !data.hasUsage && !data.hasQuota ? `v${data.version}` : undefined
+  return card("hud-agents", SECTION_SUBAGENT_TITLE, "task", body, version)
+}
+
+function updateBanner(update: { latestVersion: string }, actions: HudActions): UiNode {
+  return ui.row(
+    {
+      key: "hud-update",
+      w: "full",
+      fill: "surface-2",
+      border: "border-weak",
+      radius: 6,
+      px: 6,
+      py: 4,
+      gap: 4,
+      align: "center",
+    },
+    [
+      ui.row(
+        {
+          key: "hud-update-open",
+          role: "button",
+          grow: 1,
+          minW: 0,
+          align: "center",
+          gap: 6,
+          px: 4,
+          py: 4,
+          radius: 4,
+          hover: "surface-hover",
+          press: "surface-press",
+          label: "更新 opencode-hud",
+          onPress: () => actions.openUpdate(update.latestVersion),
+        },
+        [
+          ui.icon("refresh", { key: "hud-update-icon", size: 13, color: "accent" }),
+          ui.text(`v${update.latestVersion} 可用 · 查看更新`, {
+            key: "hud-update-text",
+            size: 12,
+            color: "text-strong",
+            truncate: true,
+            shrink: true,
+            help: `v${update.latestVersion} 可用 · 查看更新`,
+          }),
+        ],
+      ),
+      ui.iconButton({
+        key: "hud-update-close",
+        icon: "close",
+        label: "关闭更新提示",
+        size: "small",
+        variant: "ghost",
+        onPress: () => actions.dismissUpdate(),
+      }),
+    ],
+  )
+}
+
+export type HudViewData = {
+  version: string
+  now: number
+  stats: SessionStats
+  hasUsage: boolean
+  hasQuota: boolean
+  quotaRows: QuotaRow[]
+  agents: {
+    rows: SubagentRow[]
+    head: SubagentRow[]
+    tail: SubagentRow[]
+    counts: { running: number; stopped: number; failed: number }
+    total?: string
+    showAllDone: boolean
+  }
+  update?: { latestVersion: string }
+  loading: boolean
+  error?: string
+}
+
+export type HudActions = {
+  toggleQuota(pid: string, visibleOpen: boolean): void
+  toggleHistory(): void
+  dismissUpdate(): void
+  openUpdate(version: string): void
+}
+
+export function renderHud(data: HudViewData, actions: HudActions): UiNode | null {
+  const hasContent = data.hasUsage || data.hasQuota || data.agents.rows.length > 0 || data.update !== undefined
+  if (!hasContent) {
+    if (data.error) {
+      return ui.col({ key: "hud-empty", w: "full", pad: 12 }, [
+        ui.text(data.error, { key: "hud-empty-text", size: 12, color: "text-weak", wrap: true }),
+      ])
+    }
+    if (data.loading) {
+      return ui.col({ key: "hud-loading", w: "full", pad: 12 }, [
+        ui.text("加载中…", { key: "hud-loading-text", size: 12, color: "text-weaker" }),
+      ])
+    }
+    return null
+  }
+  const stack: UiNode[] = []
+  if (data.update) stack.push(updateBanner(data.update, actions))
+  if (data.hasUsage) {
+    stack.push(
+      ui.col({ key: "hud-usage", w: "full", gap: 10 }, [
+        contextCard(data.stats, `v${data.version}`),
+        tokenCard(data.stats),
+      ]),
+    )
+  }
+  const quota = quotaCard(
+    data.quotaRows,
+    data.now,
+    (pid, visibleOpen) => actions.toggleQuota(pid, visibleOpen),
+    !data.hasUsage ? `v${data.version}` : undefined,
+  )
+  if (quota) stack.push(quota)
+  const agents = subagentCard(data, actions)
+  if (agents) stack.push(agents)
+  return ui.col(
+    { key: "hud", w: "full", h: "full", fill: "bg-base", scrollY: true, pad: 12, gap: 10 },
+    stack,
+  )
+}
+
+export function renderPerfSlot(perf: { ttftMs?: number; tps?: number }, compact: boolean): UiNode | null {
+  const ttft = fmtSec(perf.ttftMs)
+  const tps = fmtTpsText(perf.tps)
+  if (!ttft && !tps) return null
+  const children: (UiNode | null)[] = []
+  if (!compact) children.push(ui.box({ key: "perf-left", w: 18, h: 1, fill: "border-weak" }))
+  if (ttft) {
+    if (!compact) {
+      children.push(
+        ui.text("TTFT ", { key: "perf-ttft-label", size: 11, color: "text-weaker", noWrap: true }),
+      )
+    }
+    children.push(
+      ui.text(ttft, {
+        key: "perf-ttft-value",
+        size: 11,
+        weight: "medium",
+        tabular: true,
+        color: "text-base",
+        noWrap: true,
+        help: `TTFT ${ttft}`,
+      }),
+    )
+  }
+  if (ttft && tps) children.push(ui.text(" · ", { key: "perf-sep", size: 11, color: "text-weaker", noWrap: true }))
+  if (tps) {
+    children.push(
+      ui.text(tps, {
+        key: "perf-tps-value",
+        size: 11,
+        weight: "medium",
+        tabular: true,
+        color: "text-base",
+        noWrap: true,
+      }),
+    )
+  }
+  if (!compact) children.push(ui.box({ key: "perf-right", w: "full", h: 1, fill: "border-weak", grow: 1, minW: 8 }))
+  return ui.row(
+    { key: "hud-perf", align: "center", gap: 3, shrink: true, label: `TTFT ${ttft} ${tps}`.trim() },
+    children,
+  )
+}
+
+export type UpdateDialogProps = {
+  version: string
+  current: string
+  command: string
+  releaseUrl?: string
+  onCopy(): void
+  onOpenRelease(): void
+  onClose(): void
+}
+
+export function renderUpdateDialog(view: View, props: UpdateDialogProps): UiNode {
+  const buttons: UiNode[] = [
+    ui.button({
+      key: "update-close",
+      text: "关闭",
+      size: "small",
+      variant: "neutral",
+      onPress: view.Handler(() => props.onClose()),
+    }),
+  ]
+  if (props.releaseUrl) {
+    buttons.push(
+      ui.button({
+        key: "update-release",
+        text: "打开发布页",
+        size: "small",
+        variant: "neutral",
+        onPress: view.Handler(() => props.onOpenRelease()),
+      }),
+    )
+  }
+  buttons.push(
+    ui.button({
+      key: "update-copy",
+      text: "复制安装命令",
+      size: "small",
+      variant: "primary",
+      autofocus: true,
+      onPress: view.Handler(() => props.onCopy()),
+    }),
+  )
+  return ui.frame({ key: "update-dialog", w: "full", gap: 12, pad: 16 }, [
+    ui.dialogHeader({ key: "update-header", title: "更新 opencode-hud" }),
+    ui.text(`发现新版本 v${props.version}（当前 v${props.current}）。`, {
+      key: "update-lead",
+      size: 13,
+      color: "text-base",
+      wrap: true,
+    }),
+    ui.text("Rune 桌面插件不能自行覆盖安装目录。请在终端运行安装脚本完成更新，然后重启 OpenCode Desktop：", {
+      key: "update-guide",
+      size: 12,
+      color: "text-weak",
+      wrap: true,
+    }),
+    ui.box(
+      { key: "update-command-box", w: "full", pad: 8, radius: 6, fill: "surface-2", border: "border-weak" },
+      [
+        ui.text(props.command, {
+          key: "update-command",
+          size: 12,
+          mono: true,
+          selectable: true,
+          wrap: true,
+          color: "text-base",
+        }),
+      ],
+    ),
+    ui.row({ key: "update-actions", w: "full", justify: "end", gap: 8 }, buttons),
+  ])
 }

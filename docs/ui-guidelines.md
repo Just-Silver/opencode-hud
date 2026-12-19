@@ -1,8 +1,8 @@
-<!-- 职责：当前 TUI/桌面 HUD 的 UI 硬约束（Solid 响应式、几何、视觉分层、配色语义、门控、渲染器登记、标题与更新提示顺序）；不写：各区块的数据口径（见 token-accounting/design-*）、组件实现细节、历史视觉方案（见 superpowers/specs/2026-11-11-heavy-dashboard-design.md）。 -->
+<!-- 职责：在当前仓库里做界面改动时的硬约束（TUI 的 Solid 响应式/几何/视觉分层/配色语义/门控/渲染器登记/更新提示顺序，以及 Rune 桌面的语义 token 与 memo 约束）；不写：各区块的数据口径（见 token-accounting/design-*）、具体实现细节、历史视觉方案（见 superpowers/specs/2026-11-11-heavy-dashboard-design.md）。 -->
 
 # UI 硬约束
 
-改 `view/`、`desktop/`、`footer.tsx` 或任何渲染器前先读本文。这些规则都来自实际踩坑，不要凭直觉绕过。
+改 `view/`、`footer.tsx`、`desktop/view.ts`、`desktop/init.ts` 或任何渲染器前先读本文；Rune 桌面另见 [desktop-hud.md](desktop-hud.md)。以下带 Solid / 37 列几何的条目针对 TUI；Rune 桌面使用声明式 `ui.*` 与语义 token，不注入 CSS、不使用 Solid。这些规则都来自实际踩坑，不要凭直觉绕过。
 
 ## 文案与响应式
 
@@ -30,7 +30,7 @@
 
 - 整个 HUD 由 `Sidebar` 的 `hasContent()` 门控（用量 / 额度 / 子代理 / 更新提示全无时整块不渲染）；三块内容各自独立门控，**额度不得嵌在「有会话用量」里**（新会话还没有 token 时，已登录订阅照样要能看）。更新检查在 `view/hooks/useUpdate.ts`，进程内只跑一次 Promise，横幅随 `hasContent()` 一起卸载也不丢状态。
 - 无数据区块整块不渲染（额度为空、供应商不支持、无子代理），不要显示「不支持/无数据」占位。
-- TUI 和桌面将当前运行的 `v${VERSION}` 作为低强调文字放在第一张可见数据卡片的标题行右端；不占独立行、不重复写 `HUD`。只有更新提示时不另显示当前版本；更新提示仍排在内容最前。桌面页签名仍为 `HUD`。见[版本号融入卡片的决策](superpowers/specs/2026-12-02-hud-version-in-card-design.md)。
+- TUI 和 Rune 桌面都将当前运行的 `v${VERSION}` 作为低强调文字放在第一张可见数据卡片的标题行右端；不占独立行、不重复写 `HUD`。只有更新提示时不另显示当前版本；更新提示仍排在内容最前。桌面页签名仍为 `HUD`。Rune 桌面的视觉实现约束见 [desktop-hud.md](desktop-hud.md)（语义 token：琥珀强调、绿=运行中/成功/低占用、黄=警告/已停止、红=真实错误与 ≥85%）。见[版本号融入卡片的决策](superpowers/specs/2026-12-02-hud-version-in-card-design.md)。
 
 ## 渲染器与宿主边界
 

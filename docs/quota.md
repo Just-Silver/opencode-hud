@@ -6,7 +6,7 @@
 
 ## 契约与发现
 
-- 供应商是运行时自动发现：`quota/index.ts` 顶层用 fs 扫描 `providers/*.ts` 并动态 import，导出 `provider` 即生效。**新增供应商只加一个文件，不改注册表；删除只删文件**。
+- 供应商是运行时自动发现：`quota/index.ts` 在模块求值后启动异步扫描（fs 扫描 `providers/*.ts` + 动态 import），导出 `provider` 即生效，并导出 `quotaReady`；Server/TUI setup、测试等消费者必须 `await quotaReady` 后再构造后端或断言注册表。**新增供应商只加一个文件，不改注册表；删除只删文件**。Rune 会编译插件目录内全部脚本（包括本文件与 TUI/Server 代码），插件内任何脚本都不能用 `import.meta` 或顶层 `await`。
 - `provider = { id, name?, apiUrl, render?, enabled?, fetch }`；`fetch` 返回 `QuotaData = { items: [{ label, percent?, text?, hint? }] }`。契约只放渲染原语，不要加 `resetsAt` 之类语义字段。
 - 未用真实响应验证前用 `enabled: false`；展示设计（显示哪几行、标签叫什么）先与用户确认。
 - 白名单、URL、fetcher 分发及 `QuotaStore` 的供应商桶键均按 `normID`（小写 + 仅保留 a-z）匹配：同一供应商的别名共用缓存、在途和刷新间隔。传给凭据解析的仍是原始 ID，保留宿主映射规则。未注册/未启用返回 `undefined`，**无兜底**。
@@ -25,6 +25,7 @@
 
 - 按 providerID 分桶：网络刷新最小间隔 5min（`QUOTA_REFRESH_MS`），失败按 5→10→15min 退避并遵守 `Retry-After`；缓存按凭据身份（identity）分桶，同一凭据刷新 token 不换桶，换号后旧数据立即作废。
 - **刷新调度不靠固定轮询**：`nextCheckAt(pid)` 是「下一次允许请求的绝对时刻」的唯一真源（`retryAt` → `at + backoff`），`useQuota` 用 `nextWakeAt()` 取最早目标 `setTimeout` 排到那一刻，60s 的 `QUOTA_TICK_MS` 只做凭据探测 + 补一次 `load`（漏排程兜底），请求频率仍由 store 决定。
+- Rune 窗口可达的纯额度策略（`quotaAge`、`QUOTA_REFRESH_MS/QUOTA_STALE_MS/QUOTA_TICK_MS`、`nextWakeAt`、`orderQuotaProviders` 与展示注记纯函数）放在 `model/quota-policy.ts`，不含 Node/HTTP/class 依赖；`model/quota.ts` 重新导出这些名字保持现有导入兼容，桌面窗口模块只导入 `model/quota-policy.ts`。
 - **通知订阅者两次**：请求真正开始时（`inFlight` 写入之后——否则「更新中」根本不会出现，倒计时归零后会停在 `00:00`）与落定之后（成功/失败/空响应都通知，且必须在 `inFlight` 清空之后，否则界面会被钉在「有数据 + 更新中」）。被间隔/退避跳过、**同凭据**并发等待的 `load` 不通知；**跨凭据**等待后接续的真实请求仍在该请求开始与落定各通知一次。
 - **只有 `isQuotaProvider` 命中的 pid 才调 `load`**：未注册端点静默返回、不记日志（否则非额度供应商会被心跳刷成 `missing api url`）；`missing key` 的 warn 在同一凭据状态下只记一次（登录/切号换桶后重新计数）。
 - 网络请求统一走 `shared/http.ts`：5s 超时/中止、8MB 上限、`Retry-After`、401/429/超时/网络/坏 JSON 归类、错误文本先脱敏再截断。provider 不再直接 `fetch`。

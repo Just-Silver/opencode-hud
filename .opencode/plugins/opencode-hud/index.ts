@@ -5,7 +5,7 @@ import { Plugin } from "@opencode/plugin"
 import { createQuotaBackend } from "./quota/backend.ts"
 import { QuotaRpcDefinition } from "./quota/rpc.ts"
 import { integrationIDFromProviders, type QuotaHostProvider } from "./quota/host.ts"
-import { quotaRegistry } from "./quota/index.ts"
+import { quotaRegistry, quotaReady } from "./quota/index.ts"
 import { normID } from "./shared/id.ts"
 
 const MAX_LOAD_PIDS = 64
@@ -13,6 +13,7 @@ const MAX_LOAD_PIDS = 64
 export default Plugin.define({
   id: "opencode-hud",
   async setup(context) {
+    await quotaReady
     // provider.list() 是异步的，而凭据解析需要同步映射：这里缓存宿主快照，
     // 每次 probe/refresh 前重新同步（登录、换号、新增供应商都会在下一次额度查询前生效）。
     let hostProviders: QuotaHostProvider[] = []

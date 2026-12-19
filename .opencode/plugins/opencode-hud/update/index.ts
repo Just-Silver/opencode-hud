@@ -4,64 +4,47 @@
 // 两条设计原则：
 //   1. 静默失败：网络失败 / 无 Release / 本地超前 → 一律不打扰（返回 undefined）。
 //   2. 少联网：结果落盘（见 updateCachePath），跨进程共享，避免每次启动都打网络。
-//      节流规则：
-//        · 成功 TTL 24h：距上次成功不足 24h → 直接用缓存，不联网；
-//        · 失败冷却 1h：距上次尝试（含失败）不足 1h → 不联网（断网时不反复重试）；
-//        · 失败时保留上次成功查到的版本，只把 lastAttemptAt 推到当前时刻（开启冷却窗口）。
+//      节流规则见 update/check.ts。
 //
 // 端点：刻意不用 api.github.com（未认证限流 60 次/小时，且部分网络直接 403），
 // 改用 github.com 的 `/releases/latest` 302 跳转——Location 尾部即 tag，无频率限制。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
 import { dirname, join } from "path"
 import { pluginDataDir } from "../shared/paths.ts"
-import { parseFormalTag, parseTrustedReleaseLocation, RELEASES_LATEST_URL } from "./release.ts"
-import { compareVersions, VERSION } from "./version.ts"
+import {
+  isCacheFresh,
+  parseUpdateCache,
+  resolveUpdate,
+  runUpdateCheck,
+  UPDATE_CHECK_FAILURE_BACKOFF_MS,
+  UPDATE_CHECK_SUCCESS_TTL_MS,
+  UPDATE_CHECK_TIMEOUT_MS,
+  type UpdateCheckCache,
+  type UpdateInfo,
+} from "./check.ts"
+import { parseTrustedReleaseLocation, RELEASES_LATEST_URL } from "./release.ts"
+import { VERSION } from "./version.ts"
 
 export { REPO, RELEASES_LATEST_URL } from "./release.ts"
-
-// ── 节流参数 ──
-// 成功 TTL 取 24h：Release 不常发，一天查一次足够；
-// 失败冷却取 1h：断网 / 被挡时避免每次启动都重试；
-// 查询超时取 8s：避免网络挂起时请求长期悬挂（超时按失败处理，进入冷却）。
-export const UPDATE_CHECK_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000
-export const UPDATE_CHECK_FAILURE_BACKOFF_MS = 60 * 60 * 1000
-export const UPDATE_CHECK_TIMEOUT_MS = 8_000
-
-// 磁盘缓存结构（JSON）
-export type UpdateCheckCache = {
-  lastAttemptAt: number // 最近一次尝试（成功/失败都写），epoch ms
-  lastSuccessAt?: number // 最近一次成功，epoch ms
-  latest?: string // 最近一次成功查到的 tag（如 "v1.2.3"）
+export {
+  isCacheFresh,
+  resolveUpdate,
+  UPDATE_CHECK_FAILURE_BACKOFF_MS,
+  UPDATE_CHECK_SUCCESS_TTL_MS,
+  UPDATE_CHECK_TIMEOUT_MS,
 }
-
-// 更新提示信息（纯数据）
-export type UpdateInfo = {
-  latestVersion: string // 远程最新 SemVer（去 v 前缀）
-}
+export type { UpdateCheckCache, UpdateInfo }
 
 // 缓存文件路径：插件自己的应用数据目录（见 shared/paths.ts）
 export function updateCachePath(): string {
   return join(pluginDataDir(), "update-check.json")
 }
 
-// 纯逻辑（离线可测）：缓存是否新鲜（成功 TTL 内，或失败冷却期内）→ 新鲜则不联网
-export function isCacheFresh(cache: UpdateCheckCache | undefined, now: number): boolean {
-  if (!cache) return false
-  if (cache.lastSuccessAt !== undefined && now - cache.lastSuccessAt < UPDATE_CHECK_SUCCESS_TTL_MS) return true
-  return now - cache.lastAttemptAt < UPDATE_CHECK_FAILURE_BACKOFF_MS
-}
-
 // 读缓存（零网络）；无文件 / 损坏 / 形状不符 → undefined（静默）
 export function readUpdateCache(path: string): UpdateCheckCache | undefined {
   try {
     if (!existsSync(path)) return undefined
-    const json = JSON.parse(readFileSync(path, "utf8")) as Partial<UpdateCheckCache>
-    if (typeof json?.lastAttemptAt !== "number") return undefined
-    return {
-      lastAttemptAt: json.lastAttemptAt,
-      lastSuccessAt: typeof json.lastSuccessAt === "number" ? json.lastSuccessAt : undefined,
-      latest: typeof json.latest === "string" ? json.latest : undefined,
-    }
+    return parseUpdateCache(readFileSync(path, "utf8"))
   } catch {
     return undefined
   }
@@ -81,18 +64,6 @@ export function writeUpdateCache(path: string, cache: UpdateCheckCache): void {
 // → 横幅立即消失，且 24h 内不再联网（避免刚更新完又提示；重启后新版本 VERSION 也会自然对齐）
 export function markUpdated(now: number = Date.now(), cachePath: string = updateCachePath()): void {
   writeUpdateCache(cachePath, { lastAttemptAt: now, lastSuccessAt: now })
-}
-
-// 纯逻辑（离线可测）：本地版本 vs 远程 tag → 是否需要提示
-export function resolveUpdate(
-  local: string,
-  remote: string | undefined,
-): UpdateInfo | undefined {
-  if (!remote) return undefined // 无 Release → 不提示
-  if (!parseFormalTag(remote)) return undefined // 非正式 tag（预发布/裸版本/垃圾）→ 不提示
-  const cmp = compareVersions(local, remote)
-  if (cmp === undefined || cmp >= 0) return undefined // 非法/本地不落后（含开发版超前）→ 不提示
-  return { latestVersion: remote.slice(1) }
 }
 
 // 拉取远程最新 Release 的 tag；超时 / 任何失败 / 非受信跳转 → undefined（静默）
@@ -128,19 +99,12 @@ export async function checkForUpdate(deps: UpdateCheckDeps = {}): Promise<Update
   const readCache = deps.readCache ?? readUpdateCache
   const writeCache = deps.writeCache ?? writeUpdateCache
   const cachePath = deps.cachePath ?? updateCachePath()
-  const now = (deps.now ?? Date.now)()
-
-  const cache = readCache(cachePath)
-  if (isCacheFresh(cache, now)) return resolveUpdate(VERSION, cache?.latest) // 新鲜 → 零网络
-
-  const tag = await fetchTag()
-  if (tag && parseFormalTag(tag)) {
-    writeCache(cachePath, { lastAttemptAt: now, lastSuccessAt: now, latest: tag })
-    return resolveUpdate(VERSION, tag)
-  }
-  // 失败或非正式 tag：保留上次成功值，仅更新 lastAttemptAt（开启冷却窗口）
-  writeCache(cachePath, { lastAttemptAt: now, lastSuccessAt: cache?.lastSuccessAt, latest: cache?.latest })
-  return resolveUpdate(VERSION, cache?.latest)
+  return runUpdateCheck({
+    fetchTag: () => fetchTag(),
+    readCache: () => readCache(cachePath),
+    writeCache: (cache) => writeCache(cachePath, cache),
+    now: (deps.now ?? Date.now)(),
+  })
 }
 
 // 供测试直接导入

@@ -3,12 +3,13 @@ import { Plugin } from "@opencode/plugin/tui"
 import { FooterPerf } from "./footer.tsx"
 import { createQuotaBackend } from "./quota/backend.ts"
 import { bindQuotaHost, integrationIDFromProviders } from "./quota/host.ts"
-import { quotaRegistry } from "./quota/index.ts"
+import { quotaReady, quotaRegistry } from "./quota/index.ts"
 import { Sidebar } from "./view/Sidebar.tsx"
 
 export default Plugin.define({
   id: "opencode-hud",
-  setup(context) {
+  async setup(context) {
+    await quotaReady
     // 额度凭据跟随宿主的有效连接：映射规则与宿主一致（integrationID ?? provider.id），
     // 只有 provider 不在列表里才算未就绪。
     bindQuotaHost({

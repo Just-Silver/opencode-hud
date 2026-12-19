@@ -6,13 +6,13 @@
 
 # 仓库速览
 
-- 单一 opencode2 HUD 插件仓库，非 monorepo。**没有根 `package.json` 或 lockfile**；测试用 Node 内建，桌面 bundle 在发布时用 Bun 构建，不引入运行时依赖。
+- 单一 opencode2 HUD 插件仓库，非 monorepo。**没有根 `package.json` 或 lockfile**；测试用 Node 内建，Rune 桌面插件零构建（`plugin.toml` + 源码直接加载），不引入运行时依赖。
 - 唯一插件：`.opencode/plugins/opencode-hud/`。TUI 入口 `tui.tsx`（`Plugin.define id:"opencode-hud"`），注册两个 slot：
   - `sidebar.content` → `view/Sidebar.tsx`（ViewModel：信号/memo/副作用都在这里）
   - `session.composer.top` → `footer.tsx` → `view/PerfFooter.tsx`（首字/速度，输入框正上方一行）
 - **宿主源码在本机**：`E:\Code\Projects\Agent\Externals\opencode`（opencode 2.x 工作树，版本以它 `package.json` 为准）。核对宿主 API、slot 跨度、键位、内置 UI 行为时直接读那里，**不要先搜网**；文档里引用的 `packages/...` 路径即指这个目录。
-- 目录职责：`model/` = 数据与纯函数；`quota/` = 供应商发现 + 凭据 + 查询；`shared/` = 通用纯函数；`view/` = Solid UI；`view/hooks/` = ViewModel（会话用量 / 子代理 / 额度 / 更新 / 共享秒级时钟）；`view/layout.ts` = 侧边栏几何常量唯一真源；`update/` = 更新检查与一键更新；`desktop/` = 桌面窗口与主进程入口。
-- **相对导入必须带 `.ts`/`.tsx` 后缀**：TUI 与 Server 由宿主逐文件加载；桌面 bundle 不改变该规则。
+- 目录职责：`model/` = 数据与纯函数；`quota/` = 供应商发现 + 凭据 + 查询；`shared/` = 通用纯函数；`view/` = TUI Solid UI；`view/hooks/` = TUI ViewModel（会话用量 / 子代理 / 额度 / 更新 / 共享秒级时钟）；`view/layout.ts` = 侧边栏几何常量唯一真源；`update/` = 更新检查与一键更新；`desktop/` = Rune 桌面入口、数据适配、声明式 UI 与桌面更新检查；`plugin.toml` = Rune 插件清单。
+- **相对导入必须带 `.ts`/`.tsx` 后缀**：TUI、Server 与 Rune 桌面都由宿主逐文件加载；Rune 的相对导入还不能离开插件目录。
 
 # 文档入口
 
@@ -29,23 +29,25 @@
 npx --yes esbuild .opencode/plugins/opencode-hud/tui.tsx --bundle --platform=node --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --external:@opencode/plugin/tui --external:@opentui/solid --external:solid-js --outfile=$env:TEMP\opencode\tui-bundle-check.js
 ```
 
-- 没有 lint / typecheck / formatter 配置；TUI 用 esbuild 做语法检查，桌面按 [desktop-hud.md](docs/desktop-hud.md) 构建并检查产物。
-- **桌面读的是 `gui-experimental.js` 产物，不是源码**：改过 `desktop/`、`shared/`、`model/` 或 `view/` 下任何桌面会用到的文件后，必须重跑构建，否则 TUI 变了而 GUI 毫无变化（产物是 `.gitignore` 里的本地文件，容易漏）：
-  ```bash
-  bash scripts/build-desktop.sh .opencode/plugins/opencode-hud .opencode/plugins/opencode-hud/gui-experimental.js
-  ```
-  构建后仍需重启 OpenCode Desktop——窗口内热重载不会重新打包，宿主缓存着已加载的 bundle。`tests/desktop-browser/` 走 esbuild 直编源码，**不会**替你发现「忘了构建」。
+- 没有 lint / typecheck / formatter 配置；TUI 与 Rune 桌面入口都用 esbuild 做语法检查：
+
+```powershell
+npx --yes esbuild .opencode/plugins/opencode-hud/desktop/init.ts --bundle --platform=neutral --format=esm --external:@opencode/plugin --external:@opencode/ui --outfile=$env:TEMP\opencode\hud-rune-check.js
+node --check $env:TEMP\opencode\hud-rune-check.js
+```
+
+- **Rune 桌面读源码、零构建**：`plugin.toml` 的 `entry` 指向 `desktop/init.ts`，改完源码重启/热重载 Desktop 即可。**Rune 会编译插件目录内所有脚本**（包括 TUI/Server 文件），因此插件目录任何脚本都不能用 `import.meta` 或顶层 `await`（`tests/desktop-rune.test.ts` 会拦）；不要再用 `scripts/build-desktop.sh` / `gui-experimental.js`。详见 [desktop-hud.md](docs/desktop-hud.md)。
 - CI（`.github/workflows/ci.yml`）与本机判定一致：ubuntu + windows 矩阵，**`# skipped 0` 才算覆盖**，本机跑全量前保证 `bun` 在 PATH。完整门禁与发版校验见 [delivery.md](docs/delivery.md#ci-门禁)。
-- 运行冒烟：在本仓库启动 opencode（`.opencode/plugins/` 会被发现），侧边栏不出现 `sidebar.content` 崩溃即基本正常；额度/性能逻辑靠应用内 console 面板观察（panel 打不开见 [plugin-loading.md](docs/plugin-loading.md#日志与-console)）。
+- 运行冒烟：在本仓库启动 opencode（`.opencode/plugins/` 会被发现），侧边栏不出现 `sidebar.content` 崩溃即基本正常；额度/性能逻辑靠应用内 console 面板观察（panel 打不开见 [plugin-loading.md](docs/plugin-loading.md#日志与-console)）。Rune 桌面用 `opencode-desktop --plugin-dir <插件目录> --plugin-index` 核对加载与贡献点（需契约 1.22 宿主；隔离本机配置用 `RUNE_DIRS_ROOT`），见 [desktop-hud.md](docs/desktop-hud.md#验证)。
 
 # 改动前必读与关键禁令
 
-- **UI（`view/`、`desktop/`、`footer.tsx`、渲染器）**：先读 [ui-guidelines.md](docs/ui-guidelines.md)。两条最易踩的：组件函数体只执行一次，禁止 `const x = props.x` 快照；几何常量只在 `view/layout.ts` 定义，不要用 `onSizeChange` 实测。
+- **UI（`view/`、`footer.tsx`、`desktop/view.ts`、渲染器）**：先读 [ui-guidelines.md](docs/ui-guidelines.md) 与 [desktop-hud.md](docs/desktop-hud.md)。TUI 两条最易踩的：组件函数体只执行一次，禁止 `const x = props.x` 快照；几何常量只在 `view/layout.ts` 定义，不要用 `onSizeChange` 实测。Rune 桌面用 `view.Memo` 且 version 必须覆盖全部可变输入，只用语义颜色 token。
 - **额度（`quota/`、`view/QuotaSection`、渲染器）**：先加载 [.opencode/skills/managing-quota-providers/SKILL.md](.opencode/skills/managing-quota-providers/SKILL.md)，当前规则见 [quota.md](docs/quota.md)。不要往 `QuotaItem` 加 `resetsAt` 之类语义字段；不要把单个供应商逻辑塞进 `QuotaSection`/`bars`。
 - **数据口径**：以 [token-accounting.md](docs/token-accounting.md)、[design-performance-footer.md](docs/design-performance-footer.md)、[design-subagent-section.md](docs/design-subagent-section.md) 为准。三条硬禁令：禁止用分页的 `session.message.list()` 聚合会话累计用量；性能只算**已完成**的 assistant 步，不做实时估算；结局只取 `SessionInfo.outcome`（`running === false` 时），**禁止用 `running=false` 推断成功**。
 - **插件加载**：发现器只认 `plugins/`（或 `plugin/`）的**直接子项**，目录型插件的 TUI 入口必须是 `tui.tsx`；运行时包名是 `@opencode/plugin/tui`。不要改用 `opencode.json(c)` 的 `plugins` 配置安装。细节见 [plugin-loading.md](docs/plugin-loading.md) 与 [config-install.md](docs/config-install.md)。
-- **安装 / 更新**：不得增加任何无校验回退（`git clone`、源码归档、main 下载、下载后执行安装脚本）；**Windows 上禁止用目录改名或整树删除替换插件目录**（会毁安装），落位走文件级覆盖/退出阶段应用。协议与失败语义见 [delivery.md](docs/delivery.md)。
-- **样式与配色**：只从 `view/theme.ts` 取色；琥珀是强调色，绿色不表示「已跑完」，红色只给真实错误与 ≥85%。完整语义见 [ui-guidelines.md](docs/ui-guidelines.md#配色语义)。
+- **安装 / 更新**：不得增加任何无校验回退（`git clone`、源码归档、main 下载、下载后执行安装脚本）；**Windows 上禁止用目录改名或整树删除替换插件目录**（会毁安装），TUI 一键更新落位走文件级覆盖；Rune 桌面不自行覆盖安装目录，只提示并由用户重跑安装脚本。协议与失败语义见 [delivery.md](docs/delivery.md)。
+- **样式与配色**：TUI 只从 `view/theme.ts` 取色；Rune 桌面只用语义 token（`desktop/view.ts`）。琥珀是强调色，绿色不表示「已跑完」，红色只给真实错误与 ≥85%。完整语义见 [ui-guidelines.md](docs/ui-guidelines.md#配色语义)。
 
 # 发版纪律
 

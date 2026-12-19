@@ -13,6 +13,11 @@ description: Use when adding, updating, or removing a quota provider in the open
 
 项目根 = 本仓库根目录（结构、校验命令见 `AGENTS.md`；当前额度规则见 `docs/quota.md`，UI 约束见 `docs/ui-guidelines.md`）。
 
+## 运行约束
+
+- 供应商自动发现已改为模块求值后异步扫描：`quota/index.ts` 导出 `quotaReady`，Server/TUI setup 与测试等消费者必须先 `await quotaReady` 再使用注册表/构造后端。
+- Rune 桌面会编译插件目录内全部脚本（不只窗口入口）：任何插件脚本都不能用 `import.meta` 或顶层 `await`（只可导出 Promise 交由消费者 await）。
+
 ## 新增供应商
 
 1. **先搞清 API（先搜，搜不到再问）**：用 `webfetch`/`websearch` 找**官方文档或 OpenAPI 规范**，确定 查询 URL + 鉴权方式 + 响应结构。

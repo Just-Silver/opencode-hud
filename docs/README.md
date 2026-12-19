@@ -21,7 +21,8 @@
 负责响应式、几何、视觉分层与配色等硬约束，以及桌面入口与渲染边界；不写各指标的计算口径与供应商端点。
 
 - [ui-guidelines.md](ui-guidelines.md) — 当前 UI 硬约束：Solid 响应式、37 列几何、视觉分层、配色语义、门控、渲染器登记、标题与更新提示顺序。
-- [desktop-hud.md](desktop-hud.md) — 桌面 HUD 的宿主入口、双端共享边界、构建与验证；位置示意图见 [desktop-plugin-positions.html](desktop-plugin-positions.html)。
+- [desktop-hud.md](desktop-hud.md) — Rune 桌面 HUD 的契约入口、数据通道、呈现约束与验证。
+- [rune-desktop-gui-plugin.md](rune-desktop-gui-plugin.md) — OpenCode Desktop (Rune) GUI 插件开发参考（契约 1.22）。
 
 ### 额度
 
@@ -37,7 +38,7 @@
 
 - [plugin-loading.md](plugin-loading.md) — 插件发现/加载规则、开发期热重载与 console 观测。
 - [delivery.md](delivery.md) — 安装/更新/卸载的资产协议、目录锁与备份、更新检查、发版与 CHANGELOG 回推、CI 门禁。
-- [testing-desktop-update.md](testing-desktop-update.md) — 在真实 Windows Desktop 上演练自更新的操作步骤。
+- [testing-desktop-update.md](testing-desktop-update.md) — 在真实环境演练更新提示、TUI 一键更新与 Rune Desktop 更新引导的操作步骤。
 - [config-install.md](config-install.md) — 为什么本插件只支持全局目录安装（配置安装的双 Solid 陷阱）。
 
 ## 外部参考

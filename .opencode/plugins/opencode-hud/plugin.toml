@@ -1,0 +1,7 @@
+id = "opencode-hud"
+name = "OpenCode HUD"
+version = "6.0.0"
+contract = "1.22"
+entry = "desktop/init.ts"
+description = "会话上下文与 token 构成、订阅额度、子代理监控，以及首字延迟和生成速度"
+capabilities = ["server-rpc", "network"]

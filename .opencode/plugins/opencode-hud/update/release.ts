@@ -3,6 +3,11 @@
 export const REPO = "Just-Silver/opencode-hud"
 export const RELEASES_LATEST_URL = `https://github.com/${REPO}/releases/latest`
 
+// 正式 tag 的 Release 页面（只做链接拼装；tag 由调用方用 parseFormalTag 验证后再传）
+export function releasePageUrl(tag: string): string {
+  return `https://github.com/${REPO}/releases/tag/${tag}`
+}
+
 export const RELEASE_ARCHIVE_MAX_BYTES = 16 * 1024 * 1024
 export const RELEASE_CHECKSUM_MAX_BYTES = 4 * 1024
 export const RELEASE_EXTRACTED_MAX_BYTES = 64 * 1024 * 1024

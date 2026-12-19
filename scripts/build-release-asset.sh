@@ -3,8 +3,6 @@
 # 用法: bash scripts/build-release-asset.sh <tag> <outDir> [srcPluginDir]
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
   printf '用法: bash %s <tag> <outDir> [srcPluginDir]\n' "$0" >&2
   exit 1
@@ -37,6 +35,13 @@ VERSION="$(set +o pipefail; sed -n 's/^export const VERSION = "\([0-9][0-9]*\.[0
 VERSION="${VERSION%$'\r'}"
 [ -n "$VERSION" ] || die "无法从 $VERSION_FILE 读取 VERSION"
 [ "$TAG" = "v$VERSION" ] || die "tag 与 VERSION 不一致：$TAG ≠ v$VERSION"
+
+# Rune 清单里的版本是桌面加载器与信任提示展示的版本：必须与 VERSION 同步
+MANIFEST_FILE="$SRC/plugin.toml"
+[ -f "$MANIFEST_FILE" ] || die "缺少 Rune 插件清单：$MANIFEST_FILE"
+MANIFEST_VERSION="$(set +o pipefail; sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$MANIFEST_FILE" | head -n 1)"
+MANIFEST_VERSION="${MANIFEST_VERSION%$'\r'}"
+[ "$MANIFEST_VERSION" = "$VERSION" ] || die "plugin.toml version 与 VERSION 不一致：${MANIFEST_VERSION:-<缺失>} ≠ $VERSION"
 
 # 错 tag 应优先得到版本错误；tar 实现不满足可复现参数时在版本确认后再拒绝。
 TAR_VERSION="$("$TAR" --version 2>/dev/null || true)"
@@ -74,7 +79,7 @@ check_source_tree "$SRC"
 shopt -u nullglob dotglob
 [ -f "$SRC/tui.tsx" ] || die "源目录缺少插件入口 tui.tsx：$SRC"
 [ -f "$SRC/index.ts" ] || die "源目录缺少 Server 入口 index.ts：$SRC"
-[ -f "$SRC/desktop/index.ts" ] || die "源目录缺少桌面入口 desktop/index.ts：$SRC"
+[ -f "$SRC/desktop/init.ts" ] || die "源目录缺少 Rune 桌面入口 desktop/init.ts：$SRC"
 
 TMP="$(mktemp -d)" || die "无法创建临时目录"
 cleanup() {
@@ -108,10 +113,7 @@ build_tree() {
   mkdir -p "$stage/opencode-hud"
   cp -R "$SRC"/. "$stage/opencode-hud/" || die "无法复制源目录：$SRC"
 
-  # 桌面 bundle 只进暂存副本：源码仓库不保留生成文件，字节由固定 Bun 版本与脚本规范化保证。
-  bash "$SCRIPT_DIR/build-desktop.sh" "$stage/opencode-hud" "$stage/opencode-hud/gui-experimental.js" \
-    || die "桌面入口打包失败：$SRC/desktop/index.ts"
-
+  # Rune 桌面零构建：源码树直接随包发布，不生成旧桌面 bundle。
   normalize_modes "$stage/opencode-hud"
 }
 
@@ -124,8 +126,8 @@ build_archive() {
       -cf - opencode-hud | gzip -n -9 > "$out" )
 }
 
-# 两次完整构建（复制源、打桌面 bundle、归一化、打包）都必须字节一致：
-# 只重复打 tar 会漏掉 bundle 自身在临时目录/进程间的非确定性。
+# 两次完整构建（复制源、归一化、打包）都必须字节一致：
+# 只重复打 tar 会漏掉复制/权限在临时目录/进程间的非确定性。
 BUILD_A="$TMP/a.tar.gz"
 BUILD_B="$TMP/b.tar.gz"
 
@@ -144,8 +146,8 @@ TOP_LEVEL="$(awk '! /^opencode-hud\// || $0 == "opencode-hud/"' <<< "$ENTRIES")"
 
 grep -qxF 'opencode-hud/tui.tsx' <<< "$ENTRIES" || die "归档中未找到插件入口 tui.tsx"
 grep -qxF 'opencode-hud/index.ts' <<< "$ENTRIES" || die "归档中未找到 Server 入口 index.ts"
-grep -qxF 'opencode-hud/desktop/index.ts' <<< "$ENTRIES" || die "归档中未找到桌面入口 desktop/index.ts"
-grep -qxF 'opencode-hud/gui-experimental.js' <<< "$ENTRIES" || die "归档中未找到桌面 bundle gui-experimental.js"
+grep -qxF 'opencode-hud/plugin.toml' <<< "$ENTRIES" || die "归档中未找到 Rune 插件清单 plugin.toml"
+grep -qxF 'opencode-hud/desktop/init.ts' <<< "$ENTRIES" || die "归档中未找到 Rune 桌面入口 desktop/init.ts"
 
 # 源目录扫描已拒绝隐藏条目，这里再对产物复核一次：打包方式变化（例如改用 --transform）也要拦住
 HIDDEN="$(grep -E '(^|/)\.' <<< "$ENTRIES" || true)"

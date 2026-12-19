@@ -941,8 +941,8 @@ test("install.ps1：curl.exe 不存在时给出明确提示而不是命令解析
 // 缺变量时不注册任何用例，全量测试的「0 skipped」门禁才不受影响；只给一半变量属于调用错误，必须失败而不是跳过。
 const REAL_ARCHIVE = process.env.HUD_REAL_INSTALL_ARCHIVE ?? ""
 const REAL_SHELL = process.env.HUD_REAL_INSTALL_SHELL ?? ""
-// 发布资产的三入口：TUI、Server、桌面窗口（desktop/index.ts 的宿主 bundle 随包分发）
-const REAL_ENTRIES = ["tui.tsx", "index.ts", "desktop/index.ts", "gui-experimental.js"]
+// 发布资产的入口：TUI、Server、Rune 插件清单与 Rune 桌面入口
+const REAL_ENTRIES = ["tui.tsx", "index.ts", "plugin.toml", "desktop/init.ts"]
 
 if (REAL_ARCHIVE && REAL_SHELL) {
   test(`真实发布资产：${REAL_SHELL} 安装同一份真实归档并落地三入口与 VERSION`, () => {

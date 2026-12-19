@@ -1,12 +1,19 @@
 // ─── quota/index.ts 运行时自动发现测试 ───
-// 直接 import index.ts：顶层 await 执行真实目录扫描（import.meta.url 为磁盘 file:// 时
-// 与 opencode/bun 运行时同路径），断言发现结果与 enabled 过滤。
+// 直接 import index.ts：模块启动异步发现并导出 quotaReady；await 它后断言发现结果与 enabled 过滤。
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { isQuotaProvider, getProviderApiUrl, listProviders, getProviderName } from "../.opencode/plugins/opencode-hud/quota/index.ts"
+import {
+  quotaReady,
+  isQuotaProvider,
+  getProviderApiUrl,
+  listProviders,
+  getProviderName,
+} from "../.opencode/plugins/opencode-hud/quota/index.ts"
 import { COMMANDCODE_CREDITS_URL } from "../.opencode/plugins/opencode-hud/quota/providers/command-code.ts"
 import { QUOTA_API_URL } from "../.opencode/plugins/opencode-hud/quota/providers/opencode-go.ts"
 import { OPENAI_USAGE_URL } from "../.opencode/plugins/opencode-hud/quota/providers/openai.ts"
+
+await quotaReady
 
 test("自动发现：扫描 providers/ 后 opencode-go 已注册（任意写法命中）", () => {
   assert.equal(isQuotaProvider("opencode-go"), true)

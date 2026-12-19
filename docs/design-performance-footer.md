@@ -2,7 +2,7 @@
 
 # 性能指标：TTFT 与生成速度
 
-TUI 输入框正上方独占一行，使用 `session.composer.top` 槽位。桌面显示位置见 [桌面入口](desktop-hud.md)。两端会话性能都由 `useSessionPerformance` 读取宿主内存中的 `session.message.list(sessionID)`，子代理则由 `useSubagents` 读取。两处都调用 `model/perf.ts` 的 `latestPerf`。
+TUI 输入框正上方独占一行，使用 `session.composer.top` 槽位；Rune 桌面显示在输入框上方 `ComposerPill`，子代理会话回退到 `session.header`，见 [桌面入口](desktop-hud.md)。两端都调用 `model/perf.ts` 的 `latestPerf`：TUI 由 `useSessionPerformance` 读取宿主内存中的 `session.message.list(sessionID)`，Rune 桌面经 `Server.Resource` 读取会话消息；子代理由 `useSubagents`（TUI）/ 可见行消息资源（桌面）读取，口径一致。
 
 ## 精确值口径
 

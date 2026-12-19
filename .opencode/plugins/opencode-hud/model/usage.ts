@@ -40,14 +40,20 @@ function contextMessageOf(messages: MessageLike[], boundary?: string): MessageLi
   if (boundary && boundaryIndex === -1) return
   const end = boundaryIndex === -1 ? messages.length : boundaryIndex
 
-  const compactionIndex = messages.findLastIndex(
-    (message, index) => message.type === "compaction" && message.status === "completed" && index < end,
-  )
+  let compactionIndex = -1
+  for (let i = end - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.type === "compaction" && message.status === "completed") {
+      compactionIndex = i
+      break
+    }
+  }
 
-  return messages.findLast(
-    (message, index) =>
-      message.type === "assistant" && message.tokens !== undefined && index > compactionIndex && index < end,
-  )
+  for (let i = end - 1; i > compactionIndex; i--) {
+    const message = messages[i]
+    if (message.type === "assistant" && message.tokens !== undefined) return message
+  }
+  return undefined
 }
 
 // 上下文的实际占用：取上下文归属步的 tokens 求和（缓存读取是当前请求的上下文复用，不是累计）
@@ -68,6 +74,18 @@ function nonEmpty(value: string | undefined): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined
 }
 
+// 上下文归属步的模型引用（providerID 优先取 model.providerID，回退 message.providerID）。
+// 抽出来供不持有整份模型目录的调用方（Rune 桌面只按需查单个模型上限）复用同一选择口径。
+export function contextModelRefOf(
+  messages: MessageLike[],
+  boundary?: string,
+): { id: string; providerID?: string } | undefined {
+  const last = contextMessageOf(messages, boundary)
+  const modelID = last?.model?.id
+  if (!modelID) return
+  return { id: modelID, providerID: nonEmpty(last.model?.providerID) ?? nonEmpty(last.providerID) }
+}
+
 // 上下文上限（进度条比例）：必须与上下文占用取自同一步，并按该步的 provider + model 匹配，
 // 避免同名的别家模型（上限可能差数倍）或刚切换、尚未写 tokens 的新步当分母。
 export function resolveContextLimit(
@@ -75,14 +93,12 @@ export function resolveContextLimit(
   models: Array<{ id: string; providerID?: string; limit?: { context?: number } }>,
   boundary?: string,
 ): number | undefined {
-  const last = contextMessageOf(messages, boundary)
-  const modelID = last?.model?.id
-  if (!modelID) return
+  const ref = contextModelRefOf(messages, boundary)
+  if (!ref) return
 
-  const providerID = nonEmpty(last.model?.providerID) ?? nonEmpty(last.providerID)
-  const model = providerID
-    ? models.find((m) => m.providerID === providerID && m.id === modelID)
-    : models.find((m) => m.id === modelID)
+  const model = ref.providerID
+    ? models.find((m) => m.providerID === ref.providerID && m.id === ref.id)
+    : models.find((m) => m.id === ref.id)
   return model?.limit?.context
 }
 
@@ -98,12 +114,18 @@ export function resolveProviderID(
   messages: MessageLike[],
   lookupModel: (id: string) => { providerID?: string } | undefined,
 ): string | undefined {
-  const last = messages.findLast(
-    (m) =>
+  let last: MessageLike | undefined
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (
       (typeof m?.providerID === "string" && m.providerID.length > 0) ||
       (typeof m?.model?.providerID === "string" && m.model.providerID.length > 0) ||
-      (typeof m?.model?.id === "string" && m.model.id.length > 0),
-  )
+      (typeof m?.model?.id === "string" && m.model.id.length > 0)
+    ) {
+      last = m
+      break
+    }
+  }
   if (!last) return undefined
   if (typeof last.providerID === "string" && last.providerID.length > 0) return last.providerID
   if (typeof last.model?.providerID === "string" && last.model.providerID.length > 0) return last.model.providerID

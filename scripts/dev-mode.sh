@@ -3,13 +3,13 @@
 # 源码模式用于开发期实时看 UI；安装模式用于验证自更新的下载与落位。
 #
 # 用法：
-#   bash scripts/dev-mode.sh on [--no-build] [--restart]
+#   bash scripts/dev-mode.sh on [--restart]
 #   bash scripts/dev-mode.sh off [--restart]
 #   bash scripts/dev-mode.sh status
 #
 # on：把全局 plugins/opencode-hud 备份到 <配置根>/backups（插件发现目录之外），
 #     在全局 opencode.json 的 plugins 追加本仓库绝对路径（幂等，修改前备份配置）。
-# off：移除配置项，把最近一次备份移回，并清掉更新检查/待应用/上次结果三个缓存。
+# off：移除配置项，把最近一次备份移回，并清掉更新检查缓存。
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -145,24 +145,18 @@ restart_service() {
 
 print_verify_hint() {
   echo "核对：bash scripts/dev-mode.sh status"
-  echo "TUI / 桌面窗口需重启一次才换源。"
+  echo "TUI / 桌面窗口需重启或重新加载一次才换源。"
 }
 
 ensure_plugin() {
   [ -f "$plugin/tui.tsx" ] || die "仓库插件目录不完整：$plugin/tui.tsx 不存在"
-}
-
-build_desktop() {
-  command -v bun >/dev/null 2>&1 || die "需要 bun 才能构建桌面 bundle；可加 --no-build 跳过"
-  echo "构建桌面 bundle：.opencode/plugins/opencode-hud/gui-experimental.js"
-  bash "$root/scripts/build-desktop.sh" "$plugin" "$plugin/gui-experimental.js" >/dev/null
+  [ -f "$plugin/plugin.toml" ] || die "仓库插件目录不完整：$plugin/plugin.toml 不存在"
 }
 
 cmd_on() {
-  local build=1 restart=0
+  local restart=0
   for arg in "$@"; do
     case "$arg" in
-      --no-build) build=0 ;;
       --restart) restart=1 ;;
       *) die "未知参数：$arg" ;;
     esac
@@ -170,9 +164,6 @@ cmd_on() {
 
   ensure_plugin
   [ -f "$config" ] || die "找不到全局配置：$config（脚本只编辑 opencode.json，不新建；只有 opencode.jsonc 时请手工把 $entry 加进 plugins）"
-
-  # 先构建，失败时还没动全局安装
-  if [ "$build" -eq 1 ]; then build_desktop; fi
 
   mkdir -p "$backups_dir"
   local backup=""
@@ -262,7 +253,7 @@ cmd_off() {
   rm -f "$state"
 
   local cleared=0
-  for name in update-check.json pending-update.json update-apply.json; do
+  for name in update-check.json; do
     if [ -e "$data/$name" ]; then
       rm -f "$data/$name"
       echo "已删除更新状态：$data/$name"
@@ -277,7 +268,7 @@ cmd_off() {
     echo "警告：plugins 下还有 $containers 个安装事务容器（可能含唯一旧版），本脚本不自动删除。"
   fi
 
-  echo "已切回安装模式。下一步可直接测更新：bash scripts/test-desktop-update.sh"
+  echo "已切回安装模式。"
   print_verify_hint
   if [ "$restart" -eq 1 ]; then restart_service; fi
 }
@@ -300,7 +291,7 @@ cmd_status() {
   if [ -n "$backup" ]; then echo "开发前备份 : $backup"; else echo "开发前备份 : 无（或不在 dev 状态）"; fi
   echo "更新状态   :"
   local found=0
-  for name in update-check.json pending-update.json update-apply.json; do
+  for name in update-check.json; do
     if [ -e "$data/$name" ]; then echo "  $data/$name"; found=1; fi
   done
   [ "$found" -eq 0 ] && echo "  （无）"
@@ -332,7 +323,7 @@ case "${1:-}" in
   status) cmd_status ;;
   *)
     echo "用法：" >&2
-    echo "  bash scripts/dev-mode.sh on [--no-build] [--restart]" >&2
+    echo "  bash scripts/dev-mode.sh on [--restart]" >&2
     echo "  bash scripts/dev-mode.sh off [--restart]" >&2
     echo "  bash scripts/dev-mode.sh status" >&2
     exit 2
