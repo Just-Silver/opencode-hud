@@ -22,7 +22,7 @@ irm https://raw.githubusercontent.com/Just-Silver/opencode-hud/main/install.ps1 
 
 脚本只安装最新正式 Release 的带校验资产：下载归档与同名 `.sha256`，校验通过才解压落地，任何一步失败都不会覆盖现有安装。
 
-包含桌面 HUD 的 Release 使用同一个安装目录与资产，无需额外配置；旧版资产不包含桌面 HUD。OpenCode Desktop（Rune，插件契约 1.22）从同一插件目录读取根 `plugin.toml`，源码直接加载、无需构建：HUD 是会话侧栏中的 **HUD** 面板；首字和速度显示在输入框上方的原生胶囊，子代理会话没有这个槽位，改在标题行显示。更早的 Electron 版 Desktop（2.4.3 及更早）不再支持桌面 HUD。TUI 的位置不变。
+包含桌面 HUD 的 Release 使用同一个安装目录与资产，无需额外配置；旧版资产不包含桌面 HUD。OpenCode Desktop（Rune，插件契约 1.22）从同一插件目录读取根 `plugin.toml`，源码直接加载、无需构建：HUD 是会话侧栏中的 **HUD** 面板（进入没有 HUD 的会话会自动打开，手动关闭也会重新打开）；首字和速度显示在输入框上方的原生胶囊，子代理会话没有这个槽位，改在标题行显示。更早的 Electron 版 Desktop（2.4.3 及更早）不再支持桌面 HUD。TUI 的位置不变。
 
 安装、更新、卸载共用一把目录锁（`<全局配置根>/plugins/.opencode-hud.lock`）。锁不会自动失效：若安装、卸载或一键更新异常退出留下锁目录，先确认没有 opencode 或安装进程在操作，再手工删除该锁目录后重试。并发操作时拿不到锁的一方会直接失败，不会改动或删除现有安装。
 

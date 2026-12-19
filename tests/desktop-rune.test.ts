@@ -24,6 +24,7 @@ import {
   quotaRouteKeyOf,
   unwrapQuotaSnapshot,
 } from "../.opencode/plugins/opencode-hud/desktop/quota.ts"
+import { openHudForSession } from "../.opencode/plugins/opencode-hud/desktop/auto-open.ts"
 import {
   checkDesktopUpdateFor,
   installCommandFor,
@@ -439,6 +440,76 @@ test("路由键与请求代次：server/directory 切换判定与旧响应丢弃
   refreshingEpoch = reconnectEpoch
   if (refreshingEpoch === inflight) refreshingEpoch = undefined
   assert.equal(refreshingEpoch, reconnectEpoch, "旧 epoch 的 finally 不会清掉新 epoch 锁")
+})
+
+test("路由会话没有 HUD 时自动打开，其余面板状态不动，且不记忆关闭", () => {
+  const opened: Array<{ panelId: string; options: unknown }> = []
+  let state: string = "closed"
+  const layout = {
+    PanelState(panelId: string, sessionId?: string) {
+      assert.equal(panelId, "hud")
+      assert.ok(sessionId)
+      return state
+    },
+    OpenPanel(panelId: string, options?: unknown) {
+      opened.push({ panelId, options })
+      state = "visible"
+    },
+  }
+
+  assert.equal(openHudForSession("ses_1", layout), true)
+  assert.deepEqual(opened, [{ panelId: "hud", options: { sessionId: "ses_1", transition: "none" } }])
+
+  for (const settled of ["listed", "selected", "visible"]) {
+    state = settled
+    const before = opened.length
+    assert.equal(openHudForSession("ses_1", layout), false, `${settled} 不应重复打开`)
+    assert.equal(opened.length, before)
+  }
+
+  state = "closed"
+  assert.equal(openHudForSession("ses_1", layout), true, "再次进入已关闭 HUD 的会话仍会打开")
+  assert.equal(opened.length, 2)
+
+  assert.equal(openHudForSession("", layout), false)
+  assert.equal(openHudForSession(undefined, layout), false)
+  assert.equal(opened.length, 2)
+
+  const withTabs: Array<{ panelId: string; options: unknown }> = []
+  const busyLayout = {
+    PanelState: () => "closed",
+    StoredPanels: () => ["terminal:1"],
+    OpenPanel(panelId: string, options?: unknown) {
+      withTabs.push({ panelId, options })
+    },
+  }
+  assert.equal(openHudForSession("ses_1", busyLayout), true)
+  assert.deepEqual(withTabs, [
+    { panelId: "hud", options: { sessionId: "ses_1", background: true, transition: "none" } },
+  ])
+})
+
+test("自动打开 HUD：宿主调用异常时静默放弃", () => {
+  const throwingState = {
+    PanelState() {
+      throw new Error("layout unavailable")
+    },
+    OpenPanel() {
+      throw new Error("should not be called")
+    },
+  }
+  assert.equal(openHudForSession("ses_1", throwingState), false)
+
+  let calls = 0
+  const throwingOpen = {
+    PanelState: () => "closed",
+    OpenPanel() {
+      calls++
+      throw new Error("open rejected")
+    },
+  }
+  assert.equal(openHudForSession("ses_1", throwingOpen), false)
+  assert.equal(calls, 1)
 })
 
 test("桌面更新检查：Rune 走 API tag、缓存节流与失败保留旧版本", async () => {

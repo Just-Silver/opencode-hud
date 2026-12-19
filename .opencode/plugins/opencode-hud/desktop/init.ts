@@ -24,6 +24,7 @@ import {
   type SessionInfoLike,
 } from "./data.ts"
 import { createEpochGuard, createQuotaMirror, quotaRouteKeyOf, unwrapQuotaSnapshot } from "./quota.ts"
+import { openHudForSession } from "./auto-open.ts"
 import {
   DESKTOP_UPDATE_API_URL,
   DESKTOP_UPDATE_CACHE_FILE,
@@ -271,6 +272,7 @@ export default plugin.defineWindow((ctx: any) => {
 
   Sessions.RoutedChanged.Connect((session: any) => {
     if (disposed) return
+    ensureHudForRouted(session)
     changed.Fire()
     const nextKey = quotaRouteKeyOf(session ?? Sessions.Routed())
     if (nextKey === quotaRouteKey) return
@@ -303,6 +305,12 @@ export default plugin.defineWindow((ctx: any) => {
     } catch {
       return false
     }
+  }
+
+  function ensureHudForRouted(session?: any) {
+    if (disposed) return
+    const sid = session?.id ?? Sessions.Routed()?.id
+    openHudForSession(sid, Layout, PANEL_ID)
   }
 
   // ── 路径与版本 ──
@@ -624,9 +632,15 @@ export default plugin.defineWindow((ctx: any) => {
     width: 350,
     first: true,
     fallback: true,
+    closedTab: () => null,
     mobile: { title: "HUD", order: 50, kind: "menu", icon: "window-analytics" },
     onFocus: () => {
       if (!disposed) void quotaRefresh()
+    },
+    // 宿主关闭页签（用户点关闭、布局恢复或清理）后，只要仍在当前路由会话就补开；不记关闭状态，等同旧版 pinned。
+    onClose: () => {
+      if (disposed) return
+      task.defer(() => ensureHudForRouted(Sessions.Routed()))
     },
     render: (view: any, props: any) => {
       const sid = typeof props?.sessionId === "string" ? props.sessionId : ""
@@ -636,6 +650,7 @@ export default plugin.defineWindow((ctx: any) => {
       return view.Memo("hud", version, () => renderHud(model, actions))
     },
   })
+  task.defer(() => ensureHudForRouted(Sessions.Routed()))
 
   ctx.AddComposerPill({
     id: "performance",

@@ -5,7 +5,7 @@
 桌面端按 OpenCode Desktop（Rune）GUI 插件契约 **1.22** 加载，宿主直接读取插件目录源码，**零构建**：
 
 - 清单在插件根目录 `plugin.toml`：`id = "opencode-hud"`、`entry = "desktop/init.ts"`、`contract = "1.22"`、`capabilities = ["server-rpc", "network"]`。
-- 会话侧栏注册固定的 **HUD** 面板（`ctx.AddPanel`，`first` / `fallback`）；首字与速度用 `ComposerPill` 显示在输入框上方，子代理会话不挂胶囊、改为 `session.header` 槽位内的短指标。
+- 会话侧栏注册固定的 **HUD** 面板（`ctx.AddPanel`，`first` / `fallback`）；首字与速度用 `ComposerPill` 显示在输入框上方，子代理会话不挂胶囊、改为 `session.header` 槽位内的短指标。Rune 的 `PanelSpec` 没有 `pinned`：窗口启动、`Sessions.RoutedChanged` 与面板 `onClose` 后，若当前路由会话的 HUD 面板状态是 `closed`，插件经 `task.defer` 调用 `Layout.OpenPanel("hud", { sessionId, transition: "none" })` 打开；不记忆关闭状态，手动关闭也会立即补开（等同旧版不可关闭的 pinned），切走再回来或重启同样会重新打开（`desktop/auto-open.ts`）。会话已有其它已存页签时使用 `background: true`（只把 HUD 放进页签条，不抢当前选中的页签或展开侧栏），空会话/新会话前台打开；`closedTab` 返回 `null`，补开不写入「最近关闭」。
 - 需要宿主实现契约 1.22（`server-rpc` 能力、`ui.progressBar` 等 1.22 API）。更早的 Desktop 会拒绝清单里的新能力或缺少相应节点。
 - 旧 Electron Desktop（2.4.3 及更早，`desktop/index.ts` → `gui-experimental.js`、Electron main/IPC 更新）已移除，不再支持。
 
@@ -18,6 +18,7 @@
 | `plugin.toml` | Rune 清单：id、版本（与 `update/version.ts` 同步）、入口、能力。 |
 | `desktop/init.ts` | 窗口半部：注册面板/胶囊/槽位/更新对话框；信号与定时；`Server.Resource` / `Server.RpcAsync` / `Server.OnEvent` 取数；驱动重绘。 |
 | `desktop/data.ts` | 纯适配：把 `/api/session*`、消息、active、agent 响应整理成现有 `model/` 函数期望的形状。 |
+| `desktop/auto-open.ts` | 路由会话时若 HUD 页签为 `closed` 则主动打开；宿主调用异常静默放弃。 |
 | `desktop/view.ts` | 声明式 `ui.*` 视图；只用宿主语义 token，不注入 CSS，不依赖 Solid。 |
 | `desktop/quota.ts` | 额度快照解包（`ServerResponse.json` → RPC `output` → 快照）与 boot/revision 镜像状态机。 |
 | `desktop/update.ts` | Rune 端更新检查纯逻辑：GitHub API tag 解析、缓存节流、安装命令与发布页链接。 |
@@ -43,7 +44,7 @@
 
 ## 验证
 
-- 全量测试：`node --test tests/*.test.ts`。其中 `tests/desktop-rune.test.ts` 覆盖清单一致性与能力、Rune 可达模块图、整目录脚本兼容约束、API 适配、子代理折叠/性能目标、额度镜像与桌面更新逻辑。
+- 全量测试：`node --test tests/*.test.ts`。其中 `tests/desktop-rune.test.ts` 覆盖清单一致性与能力、Rune 可达模块图、整目录脚本兼容约束、API 适配、子代理折叠/性能目标、额度镜像、HUD 自动打开与桌面更新逻辑。
 - 桌面入口语法/打包检查（与 CI 相同）：
 
 ```bash
