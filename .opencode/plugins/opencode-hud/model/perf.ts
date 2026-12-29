@@ -151,18 +151,47 @@ export function subagentTokens(tokens: {
   )
 }
 
-// 子会话耗时；运行中按 now 计，否则用 idle（缺失回退 updated）
+// 子会话本轮运行起点与耗时（主路径与桌面端子代理状态栏同口径，宿主见 reply.rs 的 run_ms）：
+// 起点取 time.busy（宿主在 Execution.Started 写入），不能用 time.created：
+// 被复用的子代理（同 sessionID 续跑）created 可能是几小时前，会把中间空闲期全算进去
+// （实测同一轮运行侧栏 9h20m、宿主状态栏 13m13s）。
+// start 同时是高水位的键：起点变了（进入新一轮）就丢弃上一轮的高水位。
+// 快照自相矛盾（busy 越界）时返回 undefined，不猜：回退 created 会算出数小时的虚高值，
+// 而且高水位只防下降、一旦记下就降不回来。
+export type SubagentRun = { start: number; elapsedMs: number }
+
+export function subagentRun(
+  time: { created?: number; updated?: number; busy?: number; idle?: number } | undefined,
+  running: boolean,
+  now: number,
+): SubagentRun | undefined {
+  const created = time?.created
+  if (typeof created !== "number" || created <= 0) return undefined
+  const busy = time?.busy
+  if (running) {
+    const idle = time?.idle
+    const usableIdle = typeof idle === "number" && idle >= created && idle <= now ? idle : undefined
+    if (typeof busy === "number" && busy >= (usableIdle ?? created) && busy <= now)
+      return { start: busy, elapsedMs: now - busy }
+    // busy 缺失或还是上一轮的旧值：从未跑完过（无可用 idle）才算首次运行，按 created 起算；
+    // 跑过的会话本轮起点未知，不出值，保留上一帧
+    if (usableIdle !== undefined) return undefined
+    return { start: created, elapsedMs: Math.max(0, now - created) }
+  }
+  const end = time?.idle ?? time?.updated
+  if (typeof end !== "number" || end <= created) return undefined
+  if (busy === undefined) return { start: created, elapsedMs: end - created }
+  if (busy < created || busy > end) return undefined
+  return { start: busy, elapsedMs: end - busy }
+}
+
+// 只取耗时（不关心本轮起点键的调用方与单测用）
 export function subagentElapsedMs(
-  time: { created?: number; updated?: number; idle?: number } | undefined,
+  time: { created?: number; updated?: number; busy?: number; idle?: number } | undefined,
   running: boolean,
   now: number,
 ): number | undefined {
-  const created = time?.created
-  if (typeof created !== "number" || created <= 0) return undefined
-  if (running) return Math.max(0, now - created)
-  const end = time?.idle ?? time?.updated
-  if (typeof end !== "number" || end <= created) return undefined
-  return end - created
+  return subagentRun(time, running, now)?.elapsedMs
 }
 
 // 子会话结束时刻（只用于「最近 N 条」排序）：idle 优先，回退 updated / created。

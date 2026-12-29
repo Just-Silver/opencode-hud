@@ -2,7 +2,7 @@
 // 结构数据全部来自 SessionInfo 聚合列，不读子会话消息。
 // 布局与交互见 docs/design-subagent-section.md。
 import type { SubagentInfo } from "./types.ts"
-import { subagentElapsedMs, subagentEndedAt, subagentTokens } from "./perf.ts"
+import { subagentEndedAt, subagentRun, subagentTokens } from "./perf.ts"
 import { cacheRateOf } from "./usage.ts"
 import { fmtTokens } from "../shared/format.ts"
 
@@ -48,6 +48,8 @@ export type SubagentRow = {
   /** 缓存命中率（%），与会话区块同一口径；无缓存数据时 undefined */
   cacheRate?: number
   elapsedMs?: number
+  /** 本轮运行起点（高水位键，不展示）；没有可算的耗时也保留上一帧的起点 */
+  runStart?: number
   /** 结束时刻（只用于排序，不展示）；运行中为 undefined */
   endedAt?: number
   /** 该子代理最近可算样本的首字（ms）；与底部 latestPerf 同口径，无样本时 undefined */
@@ -100,11 +102,12 @@ export function buildRow(
     running: boolean
     expanded: boolean
     now: number
-    prevElapsed?: number
+    prevElapsed?: ElapsedMemo
     perf?: { ttftMs?: number; tps?: number }
     labels?: { modelName?: string; providerName?: string; agentName?: string }
   },
 ): SubagentRow {
+  const { elapsedMs, runStart } = elapsedOf(subagentRun(info.time, opts.running, opts.now), opts.prevElapsed)
   return {
     id: info.id,
     agent: info.agent || "agent",
@@ -117,7 +120,8 @@ export function buildRow(
     providerID: info.model?.providerID,
     tokens: subagentTokens(info.tokens),
     cacheRate: subagentCacheRate(info.tokens),
-    elapsedMs: clampElapsed(opts.prevElapsed, subagentElapsedMs(info.time, opts.running, opts.now)),
+    elapsedMs,
+    runStart,
     endedAt: subagentEndedAt(info.time, opts.running),
     ttftMs: opts.perf?.ttftMs,
     tps: opts.perf?.tps,
@@ -127,13 +131,20 @@ export function buildRow(
   }
 }
 
-// 耗时只增不减。多步执行的子代理在步骤边界会短暂变 idle，而 time.idle 仍是上一轮
-// 的旧值，直接采用会让「分」来回跳（实测同一行在 1m19s 与 57s 间闪烁）。
-// created 不变，耗时在语义上就是单调不减的，用高水位钳住即可。
-export function clampElapsed(prev: number | undefined, next: number | undefined): number | undefined {
-  if (next === undefined) return prev
-  if (prev === undefined) return next
-  return next > prev ? next : prev
+// 耗时高水位按「本轮运行起点」键控，只在一轮内单调不减：
+// - 同一轮里多步执行的子代理在步骤边界会短暂变 idle 并回写上一轮的旧 idle，
+//   不能把数字拉回去（实测同一行在 1m19s 与 57s 间闪烁）；
+// - 复用子代理进入新一轮时起点（time.busy）会变，旧高水位必须丢弃，否则新一轮锁在上一轮的耗时；
+// - 本轮算不出（快照自相矛盾 / 缺时间）时保留上一帧的值与起点，等宿主下一帧刷新。
+export type ElapsedMemo = { start: number; elapsedMs: number }
+
+export function elapsedOf(
+  run: { start: number; elapsedMs: number } | undefined,
+  prev: ElapsedMemo | undefined,
+): { elapsedMs?: number; runStart?: number } {
+  if (!run) return { elapsedMs: prev?.elapsedMs, runStart: prev?.start }
+  if (prev && prev.start === run.start) return { elapsedMs: Math.max(prev.elapsedMs, run.elapsedMs), runStart: run.start }
+  return { elapsedMs: run.elapsedMs, runStart: run.start }
 }
 
 // 主行文字：标题优先；标题缺失（旧会话/未命名）时回退 agent 类型，不留空

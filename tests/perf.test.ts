@@ -11,10 +11,9 @@ import {
   subagentTokens,
   toolIntervals,
 } from "../.opencode/plugins/opencode-hud/model/perf.ts"
-import type { PerfMessage } from "../.opencode/plugins/opencode-hud/model/types.ts"
+import type { PerfMessage, SubagentInfo } from "../.opencode/plugins/opencode-hud/model/types.ts"
 import {
   buildRow,
-  clampElapsed,
   runningProviderIDs,
   SPINNER_FRAMES,
   sortRows,
@@ -251,11 +250,36 @@ test("buildRow：把模型、供应商与 agent 显示名带到行上", () => {
 
 test("subagentElapsedMs：运行中按 now，结束后用 idle、回退 updated", () => {
   const time = { created: 1000, updated: 9000, idle: 6000 }
-  assert.equal(subagentElapsedMs(time, true, 4000), 3000) // now − created
+  assert.equal(subagentElapsedMs(time, true, 4000), 3000) // now − created（idle 在未来不可用）
   assert.equal(subagentElapsedMs(time, false, 4000), 5000) // idle − created
   assert.equal(subagentElapsedMs({ created: 1000, updated: 6000 }, false, 4000), 5000)
   assert.equal(subagentElapsedMs({ created: 1000 }, false, 4000), undefined)
   assert.equal(subagentElapsedMs(undefined, false, 4000), undefined)
+})
+
+// 实测：同一子会话侧栏显示 9h20m、宿主状态栏显示 13m13s —— 前者用 created，后者用 busy。
+test("subagentElapsedMs：复用子代理按本次运行起点 time.busy 计时，不含中间空闲期", () => {
+  const created = 1_000_000
+  const idle = created + 60_000
+  const busy = created + 9 * 3_600_000
+  const now = busy + 13 * 60_000
+  const time = { created, updated: now, idle, busy }
+  assert.equal(subagentElapsedMs(time, true, now), now - busy)
+  // 已结束：末次运行起点到结束，不把首轮与续跑之间的空闲算进去
+  assert.equal(subagentElapsedMs({ created, updated: now, idle: now - 1000, busy }, false), now - 1000 - busy)
+  // busy 越界（快照自相矛盾：状态已停、time 还是上一帧）→ 不出值，等宿主刷新；
+  // 回退 created 会把中间空闲算进去，而且高水位只防下降、一旦记下就降不回来
+  assert.equal(subagentElapsedMs({ created: 1000, updated: 9000, idle: 3000, busy: 8000 }, false), undefined)
+  assert.equal(subagentElapsedMs({ created: 1000, updated: 9000, idle: 9000, busy: 500 }, false), undefined)
+})
+
+test("subagentElapsedMs：续跑中 busy 不可用时不退回 created", () => {
+  const created = 1_000_000
+  const idle = created + 60_000
+  const now = created + 9 * 3_600_000
+  // busy 缺失或早于上次 idle（上一轮旧值）→ 本轮起点未知，不出值，保留上一帧
+  assert.equal(subagentElapsedMs({ created, updated: now, idle }, true, now), undefined)
+  assert.equal(subagentElapsedMs({ created, updated: now, idle, busy: created + 1000 }, true, now), undefined)
 })
 
 // ── 子代理区块：标题后缀与合计（纯函数） ──
@@ -284,17 +308,40 @@ test("calcCacheRate 与 subagentCacheRate 口径一致", () => {
   assert.equal(subagentCacheRate(tokens), session)
 })
 
-// ── 子代理耗时高水位：步骤边界的 idle 旧值不得把数字拉回去 ──
-test("clampElapsed：耗时单调不减（钳住步骤边界的回跳）", () => {
-  // 首次无历史 → 直接采用
-  assert.equal(clampElapsed(undefined, 78_000), 78_000)
-  // 同一行从 1m19s 回跳到 57s（idle 是上一轮旧值）→ 保持 1m19s
-  assert.equal(clampElapsed(79_000, 57_000), 79_000)
-  // 正常增长 → 采用新值
-  assert.equal(clampElapsed(79_000, 80_000), 80_000)
+// ── 子代理耗时高水位：同一轮内不回跳，进入新一轮按新起点重计 ──
+test("子代理耗时高水位：同轮步骤边界回写旧值不往回跳，复用进入新一轮按本次运行重计", () => {
+  const info = (time: SubagentInfo["time"]) => ({ id: "s", time })
+  const rowOf = (
+    time: SubagentInfo["time"],
+    running: boolean,
+    now: number,
+    prev?: { start: number; elapsedMs: number },
+  ) => buildRow(info(time), { running, expanded: false, now, prevElapsed: prev })
+  const memoOf = (row: SubagentRow) => ({ start: row.runStart!, elapsedMs: row.elapsedMs! })
+
+  // 同一轮：步骤边界短暂变 idle（time 还是旧值）算出更小值 → 保持高水位
+  const running = rowOf({ created: 1000, busy: 1000 }, true, 80_000)
+  assert.equal(running.elapsedMs, 79_000)
+  const stalled = rowOf({ created: 1000, busy: 1000, updated: 70_000 }, false, 81_000, memoOf(running))
+  assert.equal(stalled.elapsedMs, 79_000)
+
+  // 第一轮结束 → 复用进入第二轮：起点变了，不能被上一轮的耗时锁住
+  const roundOneDone = rowOf({ created: 1000, busy: 2000, idle: 100_000 }, false, 120_000)
+  assert.equal(roundOneDone.elapsedMs, 98_000)
+  const roundTwo = rowOf({ created: 1000, busy: 500_000, updated: 513_000, idle: 100_000 }, true, 513_000, memoOf(roundOneDone))
+  assert.equal(roundTwo.elapsedMs, 13_000)
+  assert.equal(roundTwo.runStart, 500_000)
+
+  // 新一轮刚开始、宿主 time 还是上一帧（busy 尚未刷新）：不出值，保留上一帧而不是算成数小时
+  const staleRunning = rowOf({ created: 1000, busy: 2000, updated: 505_000, idle: 100_000 }, true, 505_000, memoOf(roundOneDone))
+  assert.equal(staleRunning.elapsedMs, 98_000)
+  // 新一轮刚结束、idle 尚未刷新（状态已停、busy 已是新一轮）：同样保留上一帧而不是回退 created
+  const staleStopped = rowOf({ created: 1000, busy: 500_000, idle: 100_000 }, false, 600_000, memoOf(roundTwo))
+  assert.equal(staleStopped.elapsedMs, 13_000)
+
   // 本轮算不出（缺 created）→ 沿用高水位，不退化成空
-  assert.equal(clampElapsed(79_000, undefined), 79_000)
-  assert.equal(clampElapsed(undefined, undefined), undefined)
+  const bare = buildRow({ id: "s" }, { running: false, expanded: false, now: 1, prevElapsed: { start: 1000, elapsedMs: 79_000 } })
+  assert.equal(bare.elapsedMs, 79_000)
 })
 
 // ── 运行中条目的 spinner 字形 ──

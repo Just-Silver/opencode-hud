@@ -13,6 +13,7 @@ import {
   SPINNER_INTERVAL_MS,
   subagentIdsOf,
   subagentLabels,
+  type ElapsedMemo,
   type SubagentRow,
 } from "../../model/subagent.ts"
 
@@ -202,8 +203,8 @@ export function useSubagents(
     unsubscribeAvailable?.()
   })
 
-  // 耗时高水位：跨 memo 重算保留，避免步骤边界的 idle 旧值把分钟数拉回去
-  const elapsedHigh = new Map<string, number>()
+  // 耗时高水位：跨 memo 重算保留，按本轮运行起点键控（起点变了即丢弃，见 model/subagent.ts）
+  const elapsedHigh = new Map<string, ElapsedMemo>()
 
   // 模型/供应商目录：子代理与父会话同一 location，显示名按宿主导出解析
   const location = createMemo(() => {
@@ -240,7 +241,8 @@ export function useSubagents(
     }
     // 记录本轮高水位，供下一次重算钳位
     for (const row of list) {
-      if (row.elapsedMs !== undefined) elapsedHigh.set(row.id, row.elapsedMs)
+      if (row.elapsedMs !== undefined && row.runStart !== undefined)
+        elapsedHigh.set(row.id, { start: row.runStart, elapsedMs: row.elapsedMs })
     }
     return sortRows(list)
   })

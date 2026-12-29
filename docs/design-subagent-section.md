@@ -17,7 +17,7 @@
 | 子会话列表 | `context.data.session.family(sessionID)` 去掉自身 | 宿主进入会话时已 `sync(sid, {children: true})` 填充（`CHILD_PAGE = 200` 分页拉全）；子会话结束后**不会**从 family 表移除 |
 | 子会话标题 | `session.get(id)?.title` | 主行首列展示；缺失时回退 agent 类型 |
 | agent 类型 | `session.get(id)?.agent`；显示名按 `location.agent.list()` 的 id 匹配 `name` | 匹配不到回退 id；运行中主行第 2 行，已停止在展开行 |
-| 耗时 | 见 §2 | |
+| 耗时 | 见 §2 | 起点取 `time.busy`，不用 `time.created` |
 | 总消耗 | `tokens.input + output + reasoning + cache.read + cache.write` | 会话级累计聚合（`session_v2` 的 `tokens_*` 列），**含缓存读，不排除** |
 | 模型 | `session.get(id)?.model?.id`；显示名按 `location.model.list()` 的 `providerID + id` 匹配 `name` | 匹配不到回退 id；运行中主行第 3 行 |
 | 供应商 | `model.providerID` → `location.provider.list()` 的 `name` | 匹配不到回退 providerID；运行中主行第 2 行 |
@@ -33,16 +33,19 @@
 ## 2. 耗时口径
 
 ```
-运行中：now − time.created
-否则   ：(time.idle ?? time.updated) − time.created
+运行中：now − time.busy        （busy 缺失或早于上次 idle 时：从未跑完过按 created 起算，跑过的本轮不出值）
+否则   ：(time.idle ?? time.updated) − time.busy   （busy 缺失才回退 created；busy 越界不出值）
 ```
 
-- `time.idle` 在 `session.execution.succeeded/失败/interrupted` 时写入，语义是「最后一次跑完变空闲的时刻」。
+- `time.busy` 是本次运行开始：宿主在 `Execution.Started` 写入（`packages/core/src/session/projector.ts`），运行结束变 idle 后仍保留到 `idle`。主路径与桌面端子代理状态栏（`packages/desktop/features/subagents/src/reply.rs` 的 `run_ms`）一致；降级路径不同——宿主用事件追踪的 `run_started` 补本轮起点，HUD 拿不到事件，改成本轮不出值、保留上一帧。
+- **不能用 `time.created` 当起点**：被复用的子代理（同 `sessionID` 续跑）`created` 是几小时前的首轮时间，`now − created` 会把中间空闲期全算进去（实测同一轮运行侧栏 9h20m、宿主状态栏 13m13s）。`time.created` 只在从未写入 `busy`（首次运行）时兜底。
+- **快照自相矛盾时不出值**：状态已变 idle 但 `time` 还是上一帧（TUI 先切状态再同步 `session`，桌面 active 2s / 家族 5s 两路轮询不同步）会出现 `busy > idle`。这时回退 `created` 会算出数小时虚高值，且被高水位记下后降不回来，所以返回空、沿用上一帧。
+- `time.idle` 在 `session.execution.succeeded/失败/interrupted` 时写入，语义是「最后一次跑完变空闲的时刻」（`interrupted/shutdown` 不写，见下）。
 - **运行中时 `idle` 仍是上一轮的旧值、不会清空**，因此必须按 `status()` 分支，不能无条件取 `idle`。
 - 不用 `time.updated` 作为结束时刻：它会被 `viewed` / 改名 / 归档等副作用推后（实测主会话 `updated` 比 `idle` 晚 3 分钟）。
-- 已知偏差：若子会话被中断后又恢复，`idle − created` 会包含中间空闲期。子代理极少恢复，接受。
 - 运行中的条目需要刷新：**仅当存在 运行中 子会话时**开 1s ticker，全部 idle 立即停。
-- 耗时在 UI 侧用高水位钳制：步骤边界可能回写更旧的 `idle`，不能让显示的耗时往回跳。
+- 耗时在 UI 侧按**本轮运行起点（`busy`）键控**的高水位钳制（`model/subagent.ts` 的 `elapsedOf`）：同一轮里多步执行的步骤边界会短暂变 idle 并回写旧值，不能让显示的耗时往回跳；起点变了（复用子代理进入新一轮）立即丢弃上一轮的高水位，否则新一轮锁死在上一轮的数值上。
+- 已知限制：上一轮以 `shutdown` 中断结束时宿主不写 `idle`，只剩旧 `busy`。下一轮刚开始、宿主 `time` 还没刷新到新 `busy` 的那一帧里无法判定 `busy` 属于旧轮次，可能短暂显示 `now − 旧 busy`；等 `Execution.Started` 同步到新 `busy` 后按新起点重计（起点变了高水位不拦）。
 
 ### 2.1 排序与常驻裁剪
 

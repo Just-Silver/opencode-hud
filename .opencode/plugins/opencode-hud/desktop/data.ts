@@ -18,6 +18,7 @@ import {
   subagentIdsOf,
   totalTokensText,
   visibleRows,
+  type ElapsedMemo,
   type SubagentCounts,
   type SubagentRow,
 } from "../model/subagent.ts"
@@ -211,7 +212,7 @@ export type SubagentListInput = {
   showAllDone: boolean
   perfOf?: (id: string) => { ttftMs?: number; tps?: number } | undefined
   labelsOf?: (info: SubagentInfo) => SubagentLabels | undefined
-  prevElapsedOf?: (id: string) => number | undefined
+  prevElapsedOf?: (id: string) => ElapsedMemo | undefined
 }
 
 export type SubagentList = {

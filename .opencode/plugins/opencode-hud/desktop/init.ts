@@ -6,6 +6,7 @@ import { VERSION } from "../update/version.ts"
 import { QUOTA_RPC_ID } from "../quota/contract.ts"
 import { QUOTA_TICK_MS, nextWakeAt, orderQuotaProviders } from "../model/quota-policy.ts"
 import type { QuotaRow, SubagentInfo } from "../model/types.ts"
+import type { ElapsedMemo } from "../model/subagent.ts"
 import { normID } from "../shared/id.ts"
 import { fmtSec, fmtTpsText } from "../shared/format.ts"
 import {
@@ -381,7 +382,7 @@ export default plugin.defineWindow((ctx: any) => {
   // ── 面板状态 ──
   let quotaRowOpen = new Map<string, boolean>()
   let showAllDone = false
-  const elapsedHigh = new Map<string, number>()
+  const elapsedHigh = new Map<string, ElapsedMemo>()
 
   function computeQuotaRows(currentPid: string | undefined, subagentPids: string[], now: number): QuotaRow[] {
     const available = mirror.available()
@@ -567,9 +568,10 @@ export default plugin.defineWindow((ctx: any) => {
       prevElapsedOf: (id) => elapsedHigh.get(id),
       perfOf: (id) => perfMap[id],
     })
-    // 宿主契约没有渲染后更新钩子；高水位仅在渲染内单调写入，不驱动重绘
+    // 宿主契约没有渲染后更新钩子；高水位仅在渲染内按本轮运行起点写入，不驱动重绘
     for (const row of agents.rows) {
-      if (row.elapsedMs !== undefined) elapsedHigh.set(row.id, row.elapsedMs)
+      if (row.elapsedMs !== undefined && row.runStart !== undefined)
+        elapsedHigh.set(row.id, { start: row.runStart, elapsedMs: row.elapsedMs })
     }
 
     const quotaRows = computeQuotaRows(stats.providerID, agents.activeProviderIDs, now)

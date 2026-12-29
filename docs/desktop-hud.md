@@ -38,7 +38,7 @@
 
 - 颜色只用 Rune 语义 token（`surface-*`、`border-*`、`text-*`、`accent`、`status-*`），并随主题变化：琥珀是强调色；绿色表示运行中/成功/低占用；黄色表示警告/已停止；红色只给真实错误与 ≥85%。上下文百分比低于 50% 走琥珀、≥50% 警告、≥85% 危险；额度已用占比低绿、中黄、高红。规则见 [UI 硬约束](ui-guidelines.md)。
 - 与 TUI 相同的门控与文案，桌面差异如下：上下文卡指标写「Token 总量」（TUI 为「总量」）；折叠历史入口写「更早的 N 条 / 收起历史」（TUI 为「还有 N 条已完成」）；子代理计数胶囊带文字「运行中 / 已停止 / 失败」（TUI 胶囊仅圆点 + 数字）；折叠历史展开态为窗口级共享（切换会话保持），TUI 为组件内内存态。其余门控沿用 TUI：无数据区块整块不渲染；更新提示固定在最上方、可关闭；版本号作为低强调文字放在第一张可见数据卡片标题行右端；只有更新提示时不显示版本。面板自身可滚动，布局按 `PanelProps.width` 自适应。
-- Rune 契约没有渲染后的 effect/更新钩子：`buildHudData` 在渲染内把子代理耗时高水位单调写入内部缓存（不驱动重绘）；`Models.List()` 在同一次 `buildHudData` 内构建 `modelId → providerId` 索引供上下文上限与标签查询复用。
+- Rune 契约没有渲染后的 effect/更新钩子：`buildHudData` 在渲染内按本轮运行起点（`time.busy`）把子代理耗时高水位写入内部缓存（不驱动重绘）；`Models.List()` 在同一次 `buildHudData` 内构建 `modelId → providerId` 索引供上下文上限与标签查询复用。
 - 上下文卡显示使用率、剩余空间（最低 0）与「已用 / 容量」，Token 明细保留占比，缓存写/推理只在用量大于零时出现。子代理卡常驻全部运行中 + 最近 5 条已完成，历史可展开/收起，卡片始终显示明细；运行中条目耗时每秒刷新，并在面板可见时轮询 active（2s）与家族列表（5s）。面板不可见（`Layout.PanelState("hud") !== "visible"`）时不驱动秒级重绘或轮询，额度唤醒排程（`scheduleQuotaWake`）与刷新入口（`quotaRefresh`）同样直接返回/清除已有唤醒（额度事件仍会更新镜像但不排程）；`ComposerPill` 与 `session.header` 通过会话版本和资源 generation 更新，不依赖面板计时器。
 - 资源读取统一走 `desktop/init.ts` 的辅助函数：正常态沿用基础版本；`Server.Resource` 返回 `status === "error"` 时改用叠加 `slow` 轮询代次的重试版本（失败期间随代次变化重试，成功/读取中固定该版本，基础版本变化时复位），正常态不额外请求。`Server.Connected` 重连时调用 `Server.Invalidate("/api/")` 丢弃全部 `/api/` 缓存并 `Fire` 刷新信号（不依赖面板可见性），面板可见时再触发额度刷新。`Sessions.RoutedChanged` 比较 server 标识与 directory 组成的路由键；变化时递增额度请求代次（丢弃在途旧 server 响应，不更新 `quotaBoot`/镜像/不继续 load）、清空 `quotaBoot`、调用 `mirror.reset()`（清空 providers/available/entries/boot/revision/retired/online 并保留 listeners）、清除额度唤醒、`Server.Invalidate("/api/")`、刷新界面，并在面板可见时立即重拉额度。
 

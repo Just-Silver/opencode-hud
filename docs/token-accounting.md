@@ -50,7 +50,7 @@
 | 上下文上限 | `location.model.list(session.location)` 中与上下文**同一条 assistant** 的模型（`providerID + id`；provider 身份缺失才 id-only）的 `limit.context` | 模型目录缺失或 provider 不匹配 → 不显示百分比（不猜） |
 | 当前供应商 ID | 最后一条带 `providerID`/`model` 的消息 | 最新语义，同上 |
 | 子代理列表 | `session.family(sessionID)` | 客户端 `listChildren` 走完全部分页（200/页）→ 全量 |
-| 子代理用量 / 耗时 / 标题 | 各子会话自己的 `SessionInfo`（`tokens`/`time`/`title`/`agent`） | 权威全量；耗时用 `time.idle` 并在 UI 侧高水位钳制 |
+| 子代理用量 / 耗时 / 标题 | 各子会话自己的 `SessionInfo`（`tokens`/`time`/`title`/`agent`） | 权威全量；耗时起点用 `time.busy`（本轮运行开始），并按本轮起点键控高水位钳制，见 [design-subagent-section.md](design-subagent-section.md#2-耗时口径) |
 | 性能（首字/速度） | 宿主消息投影中各自最近的有效样本 | 见 [性能指标](design-performance-footer.md) |
 | 更新提示 | TUI/Server：`github.com/<repo>/releases/latest` 的 302 tag + 本地缓存文件；Rune Desktop：`raw.githubusercontent.com` `main` 的 `version.ts` `VERSION`（失败回退 `api.github.com/.../releases/latest` 的 `tag_name`）+ App 数据目录缓存 | Rune `Http.FetchAsync` 跟随重定向且不暴露最终 URL，不能读 302 `Location`；`api.github.com` 匿名限流且共享出口易 403，桌面端主路径改读 raw 版本源；TUI/Server 仍走 302，不用 `api.github.com` |
 

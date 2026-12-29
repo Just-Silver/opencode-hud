@@ -111,6 +111,6 @@ export type SubagentInfo = {
   title?: string
   tokens?: TokenLike
   model?: { id?: string; providerID?: string; variant?: string }
-  time?: { created?: number; updated?: number; idle?: number }
+  time?: { created?: number; updated?: number; busy?: number; idle?: number }
   outcome?: "succeeded" | "failed" | "interrupted"
 }
